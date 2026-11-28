@@ -235,7 +235,7 @@ func (c *Client) Teachers() []Contact {
 	var out []Contact
 	for id, raw := range teachers {
 		t, _ := raw.(map[string]any)
-		if t == nil || !regexp.MustCompile(`^\d+$`).MatchString(id) {
+		if t == nil || !regexp.MustCompile(`^\d+$`).MatchString(id) || truthy(t["isOut"]) {
 			continue
 		}
 		if to, _ := t["dateto"].(string); to != "" && to < today {

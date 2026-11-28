@@ -628,7 +628,15 @@ func TestBridge(t *testing.T) {
 			Room string `json:"dm_room_mxid"`
 		}
 		must(t, e.provision("POST", "/v3/create_dm/studentonly502", map[string]any{}, &dmBo))
-		must(t, e.provision("POST", "/v3/create_dm/Student502", map[string]any{}, &withParents))
+		must(t, e.provision("POST", "/v3/create_dm/edupage:Student502", map[string]any{}, &withParents))
+		// A pupil's ghost in a new message is the pupil alone, never with the parents.
+		var byGhost struct {
+			MXID string `json:"mxid"`
+		}
+		must(t, e.provision("POST", "/v3/create_group/message", map[string]any{"participants": []string{ghost("Student502")}}, &byGhost))
+		if byGhost.MXID != bo {
+			t.Errorf("Bo's ghost made the room %s, not Bo's chat %s", byGhost.MXID, bo)
+		}
 		if dmBo.Room != bo || withParents.Room == bo || withParents.Room == "" {
 			t.Errorf("Bo's chat %s, from the contact list %s, with the parents %s", bo, dmBo.Room, withParents.Room)
 		}

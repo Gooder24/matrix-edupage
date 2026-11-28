@@ -66,17 +66,26 @@ func TestKomu(t *testing.T) {
 		{ID: "StudentOnly502", Parents: "Student502", Name: "Bo Classmate", Kind: "student"},
 		{ID: "Ucitel11", Name: "Bea Teacher", Kind: "teacher"},
 	}
-	lower, edu, err := pick(list, []string{"Trieda7", "ucitel11", "studentonly502", "UCITEL11", " "})
+	lower, edu, err := pick(list, []string{"Trieda7", "ucitel11", "student502", "UCITEL11", " "}, false)
 	if err != nil || strings.Join(lower, ";") != "studentonly502;trieda7;ucitel11" || strings.Join(edu, ";") != "StudentOnly502;Trieda7;Ucitel11" {
 		t.Errorf("pick %v %v %v", lower, edu, err)
+	}
+	// A pupil's ghost is the pupil alone; the parents come only with EduPage's own id after "edupage:".
+	if lower, edu, err := pick(list, []string{"edupage:Student502", "edupage:StudTrieda7"}, false); err != nil ||
+		strings.Join(edu, ";") != "Student502;StudTrieda7" {
+		t.Errorf("edupage ids %v %v %v", lower, edu, err)
+	}
+	// A room keeps the lower-case ids as they are.
+	if _, edu, err := pick(list, []string{"student502"}, true); err != nil || edu[0] != "Student502" {
+		t.Errorf("a room's ids %v %v", edu, err)
 	}
 	if name := komuName(list, lower); name != "Bo Classmate, 7.A (with parents), Bea Teacher" {
 		t.Errorf("name %q", name)
 	}
-	if _, _, err = pick(list, []string{"StudTrieda7", "StudTrieda8"}); err == nil || !strings.Contains(err.Error(), "StudTrieda8") {
+	if _, _, err = pick(list, []string{"StudTrieda7", "StudTrieda8"}, false); err == nil || !strings.Contains(err.Error(), "StudTrieda8") {
 		t.Errorf("an id not offered was taken: %v", err)
 	}
-	if _, _, err = pick(list, nil); err == nil {
+	if _, _, err = pick(list, nil, false); err == nil {
 		t.Error("no recipients were taken")
 	}
 	if got, ok := portalKomu(komuPortal(lower)); !ok || strings.Join(got, ";") != strings.Join(lower, ";") {

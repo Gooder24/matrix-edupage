@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -79,13 +80,30 @@ func (n notOffered) Error() string {
 	return "EduPage does not offer " + strings.Join(n, ", ") + " to this account now; start the message again"
 }
 
-// pick checks ids (any case, an EduPage id or its ghost's) against what the account may write to and
-// gives them in lower case, sorted and without repeats, with EduPage's spelling of each.
-func pick(list []edupage.Recipient, ids []string) (lower, edu []string, err error) {
+var rePupil = regexp.MustCompile(`^student(\d+)$`)
+
+// asked is the recipient someone asked for, in lower case: a contact's id (studtrieda7, ucitel12), a
+// ghost's (a pupil's student12 is the pupil alone, as their chat writes) or, after "edupage:", EduPage's
+// own id as is (edupage:Student12 is the pupil with the parents).
+func asked(id string) string {
+	key := strings.ToLower(strings.TrimSpace(id))
+	if exact, ok := strings.CutPrefix(key, "edupage:"); ok {
+		return exact
+	}
+	return rePupil.ReplaceAllString(key, "studentonly$1")
+}
+
+// pick checks ids against what the account may write to and gives them in lower case, sorted and
+// without repeats, with EduPage's spelling of each. ids are what someone asked for (see asked), or with
+// exact the lower-case EduPage ids a room keeps.
+func pick(list []edupage.Recipient, ids []string, exact bool) (lower, edu []string, err error) {
 	offered := edupage.Offered(list)
 	var missing notOffered
 	for _, id := range ids {
 		key := strings.ToLower(strings.TrimSpace(id))
+		if !exact {
+			key = asked(id)
+		}
 		if key == "" {
 			continue
 		}
@@ -133,7 +151,7 @@ func (ec *EduPageClient) komuChat(ctx context.Context, ids []string, name string
 	if err != nil {
 		return nil, err
 	}
-	lower, edu, err := pick(list, ids)
+	lower, edu, err := pick(list, ids, false)
 	if err != nil {
 		var missing notOffered
 		if errors.As(err, &missing) {
@@ -193,7 +211,7 @@ func (ec *EduPageClient) komuInfo(portal *bridgev2.Portal, info *bridgev2.ChatIn
 // komuTo is whom a message room's new message goes to, checked with the session that sends it: a
 // recipient the account no longer may write to stops the message.
 func komuTo(c *edupage.Client, lower []string) (string, error) {
-	_, edu, err := pick(c.Recipients(), lower)
+	_, edu, err := pick(c.Recipients(), lower, true)
 	if err != nil {
 		return "", refused(err)
 	}

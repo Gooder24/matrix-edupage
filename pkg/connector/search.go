@@ -83,30 +83,27 @@ func (ec *EduPageClient) ResolveIdentifier(ctx context.Context, identifier strin
 	if err != nil {
 		return nil, err
 	}
-	if lower, _, err := pick(list, strings.Split(identifier, ";")); err == nil {
+	if lower, _, err := pick(list, strings.Split(identifier, ";"), false); err == nil {
 		resp := ec.contact("", komuName(list, lower))
 		if len(lower) == 1 {
 			resp.UserID = networkid.UserID(lower[0])
 		}
 		if createChat {
-			if resp.Chat, err = ec.komuChat(ctx, lower, ""); err != nil {
+			if resp.Chat, err = ec.komuChat(ctx, strings.Split(identifier, ";"), ""); err != nil {
 				return nil, err
 			}
 		}
 		return resp, nil
 	}
-	// Someone not on the list (a teacher's pupil's parent who wrote): their chat, if that is whom it writes to.
+	// Someone not on the list who wrote (a pupil's parent to a teacher): their chat, under the id it writes
+	// to. Teachers who left, and the user, are not on the list and get none.
 	id := makeUserID(identifier, "")
 	name := ""
-	if !strings.EqualFold(sendID(id), identifier) {
-		return nil, bridgev2.WrapRespErrManual(errNotFound, mautrix.MNotFound.ErrCode, 404)
-	} else if v, ok := ec.teachers.Load(id); ok {
-		name = v.(edupage.Contact).Name
-	} else if n, ok := ec.names.Load(id); ok {
-		name = n.(string)
-	} else {
+	n, seen := ec.names.Load(id)
+	if !seen || id == ec.ownID() || strings.HasPrefix(string(id), "ucitel") || !strings.EqualFold(sendID(id), identifier) {
 		return nil, bridgev2.WrapRespErrManual(errNotFound, mautrix.MNotFound.ErrCode, 404)
 	}
+	name = n.(string)
 	resp := ec.contact(id, name)
 	if createChat {
 		ghost, err := ec.Main.Bridge.GetGhostByID(ctx, id)
