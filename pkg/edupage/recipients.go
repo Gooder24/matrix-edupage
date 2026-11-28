@@ -146,9 +146,15 @@ func (c *Client) Recipients() []Recipient {
 	}
 	// A pupil's groups are only those their account belongs to: EduPage's userGroups, else the plan's pupils.
 	member := map[string]bool{}
-	groups, _ := c.Data["userGroups"].([]any)
-	for _, g := range groups {
-		member[text(g)] = true
+	switch groups := c.Data["userGroups"].(type) {
+	case []any:
+		for _, g := range groups {
+			member[text(g)] = true
+		}
+	case map[string]any:
+		for g := range groups {
+			member[g] = true
+		}
 	}
 	for pid, plan := range plans {
 		var pupils []string

@@ -200,10 +200,11 @@ func komuTo(c *edupage.Client, lower []string) (string, error) {
 	return strings.Join(edu, ";"), nil
 }
 
-// messageOptions reads a teacher's choices from a message's content.
+// messageOptions reads a teacher's choices from a message's content; without them, EduPage's defaults
+// (no read confirmation, everyone may answer everyone).
 func messageOptions(evt *event.Event) (*edupage.Options, error) {
 	if evt == nil || evt.Content.Raw[OptionsKey] == nil {
-		return nil, nil
+		return &edupage.Options{}, nil
 	}
 	data, err := json.Marshal(evt.Content.Raw[OptionsKey])
 	if err != nil {

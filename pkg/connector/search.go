@@ -75,18 +75,37 @@ func (ec *EduPageClient) SearchUsers(_ context.Context, query string) ([]*bridge
 	return out, nil
 }
 
-// ResolveIdentifier takes a ghost ID like ucitel123 (or EduPage's Ucitel123), or recipients of a new
-// message: one like StudTrieda7, or several joined by ";".
+// ResolveIdentifier takes recipients of a new message from the contact list, one (ucitel12, StudTrieda7,
+// Student5 with the parents) or several joined by ";", or a person whose messages the bridge has seen.
 func (ec *EduPageClient) ResolveIdentifier(ctx context.Context, identifier string, createChat bool) (*bridgev2.ResolveIdentifierResponse, error) {
 	identifier = strings.TrimSpace(identifier)
+	list, err := ec.recipients(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if lower, _, err := pick(list, strings.Split(identifier, ";")); err == nil {
+		resp := ec.contact("", komuName(list, lower))
+		if len(lower) == 1 {
+			resp.UserID = networkid.UserID(lower[0])
+		}
+		if createChat {
+			if resp.Chat, err = ec.komuChat(ctx, lower, ""); err != nil {
+				return nil, err
+			}
+		}
+		return resp, nil
+	}
+	// Someone not on the list (a teacher's pupil's parent who wrote): their chat, if that is whom it writes to.
 	id := makeUserID(identifier, "")
 	name := ""
-	if v, ok := ec.teachers.Load(id); ok && !strings.Contains(identifier, ";") {
+	if !strings.EqualFold(sendID(id), identifier) {
+		return nil, bridgev2.WrapRespErrManual(errNotFound, mautrix.MNotFound.ErrCode, 404)
+	} else if v, ok := ec.teachers.Load(id); ok {
 		name = v.(edupage.Contact).Name
-	} else if n, ok := ec.names.Load(id); ok && edupageID(id) != "" && !strings.Contains(identifier, ";") {
+	} else if n, ok := ec.names.Load(id); ok {
 		name = n.(string)
 	} else {
-		return ec.resolveKomu(ctx, identifier, createChat)
+		return nil, bridgev2.WrapRespErrManual(errNotFound, mautrix.MNotFound.ErrCode, 404)
 	}
 	resp := ec.contact(id, name)
 	if createChat {
@@ -100,28 +119,6 @@ func (ec *EduPageClient) ResolveIdentifier(ctx context.Context, identifier strin
 			return nil, err
 		}
 		resp.Chat = chat
-	}
-	return resp, nil
-}
-
-func (ec *EduPageClient) resolveKomu(ctx context.Context, identifier string, createChat bool) (*bridgev2.ResolveIdentifierResponse, error) {
-	list, err := ec.recipients(ctx)
-	if err != nil {
-		return nil, err
-	}
-	ids := strings.Split(identifier, ";")
-	lower, _, err := pick(list, ids)
-	if err != nil {
-		return nil, bridgev2.WrapRespErrManual(errNotFound, mautrix.MNotFound.ErrCode, 404)
-	}
-	resp := ec.contact("", komuName(list, lower))
-	if len(lower) == 1 {
-		resp.UserID = networkid.UserID(lower[0])
-	}
-	if createChat {
-		if resp.Chat, err = ec.komuChat(ctx, lower, ""); err != nil {
-			return nil, err
-		}
 	}
 	return resp, nil
 }

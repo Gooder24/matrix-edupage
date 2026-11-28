@@ -616,6 +616,38 @@ func TestBridge(t *testing.T) {
 			t.Errorf("the refused message went out (%d writes)", n-before)
 		}
 
+		// Bo's own messages and a chat started from the contact list are one chat; Bo with the parents is a
+		// new message's room.
+		fake.Add(map[string]any{"typ": "sprava", "vlastnik": "Student502", "vlastnik_meno": "Bo Classmate", "user": fakeedupage.Me,
+			"text": "Bo asks about the trip"})
+		bo := ""
+		if !until(wait, func() bool { bo = c.roomWhere(isBody("Bo asks about the trip")); return bo != "" }) {
+			t.Fatal("Bo's message never came")
+		}
+		var dmBo, withParents struct {
+			Room string `json:"dm_room_mxid"`
+		}
+		must(t, e.provision("POST", "/v3/create_dm/studentonly502", map[string]any{}, &dmBo))
+		must(t, e.provision("POST", "/v3/create_dm/Student502", map[string]any{}, &withParents))
+		if dmBo.Room != bo || withParents.Room == bo || withParents.Room == "" {
+			t.Errorf("Bo's chat %s, from the contact list %s, with the parents %s", bo, dmBo.Room, withParents.Room)
+		}
+		if !until(wait, func() bool { return c.joined(withParents.Room) }) {
+			t.Fatal("never joined the room for Bo with the parents")
+		}
+		n := len(fake.Writes("createItem"))
+		c.send(bo, "m.room.message", map[string]any{"msgtype": "m.text", "body": "only to Bo"})
+		c.send(withParents.Room, "m.room.message", map[string]any{"msgtype": "m.text", "body": "to Bo and the parents"})
+		if !until(wait, func() bool { return len(fake.Writes("createItem")) == n+2 }) {
+			t.Fatalf("the messages to Bo did not go: %v", fake.Writes("createItem")[n:])
+		}
+		for _, w := range fake.Writes("createItem")[n:] {
+			if want := map[string]string{"only to Bo": "StudentOnly502", "to Bo and the parents": "Student502"}[w.Form.Get("text")]; w.Form.Get("selectedUser") != want {
+				t.Errorf("%q went to %s, want %s", w.Form.Get("text"), w.Form.Get("selectedUser"), want)
+			}
+		}
+		before += 2
+
 		// Signed in again as a teacher, the same room's message carries the teacher's choices.
 		fake.SetUser(fakeedupage.Cyril)
 		fake.Expire()
@@ -629,6 +661,24 @@ func TestBridge(t *testing.T) {
 		if form.Get("selectedUser") != "StudentOnly502;Trieda7" || form.Get("receipt") != "1" || form.Get("repliesDisabled") != "0" ||
 			form.Get("repliesToAllDisabled") != "1" {
 			t.Errorf("teacher's message %v", form)
+		}
+
+		// Signed in as a parent, who may write only to teachers, the room's next message stops before its file goes up.
+		fake.SetUser("Rodic601")
+		fake.Expire()
+		up := len(fake.Writes("uploadAtt"))
+		img := c.upload(fakeedupage.PNG, "dot.png", "image/png")
+		sent = c.send(group.MXID, "m.room.message", map[string]any{"msgtype": "m.image", "body": "dot.png", "url": img, "info": map[string]any{"mimetype": "image/png"}})
+		if !until(wait, func() bool {
+			return c.find(group.MXID, func(e map[string]any) bool {
+				return e["type"] == "com.beeper.message_send_status" && str(e, "content", "m.relates_to", "event_id") == sent &&
+					strings.HasPrefix(str(e, "content", "status"), "FAIL")
+			}) != nil
+		}) {
+			t.Error("a message to recipients the account no longer offers was not refused")
+		}
+		if len(fake.Writes("createItem")) != before+2 || len(fake.Writes("uploadAtt")) != up {
+			t.Errorf("the refused message wrote to EduPage: %v %v", fake.Writes("createItem")[before+2:], fake.Writes("uploadAtt")[up:])
 		}
 	})
 

@@ -104,7 +104,14 @@ func edupageID(id networkid.UserID) string {
 	return strings.ToUpper(m[1][:1]) + m[1][1:] + m[2]
 }
 
-func personPortal(id networkid.UserID) networkid.PortalID { return networkid.PortalID("p:" + id) }
+// personPortal is a person's chat. A pupil has one, whether written to alone (studentonly5) or as their
+// messages come (student5); it writes to the pupil alone.
+func personPortal(id networkid.UserID) networkid.PortalID {
+	if rest, ok := strings.CutPrefix(string(id), "studentonly"); ok && reNumeric.MatchString(rest) {
+		id = networkid.UserID("student" + rest)
+	}
+	return networkid.PortalID("p:" + id)
+}
 
 func groupPortal(user string) networkid.PortalID { return networkid.PortalID("g:" + user) }
 

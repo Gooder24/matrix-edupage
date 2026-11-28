@@ -85,6 +85,9 @@ func TestKomu(t *testing.T) {
 	if _, ok := portalKomu(groupPortal("trieda7")); ok {
 		t.Error("a class room the poll made counts as a new message's room")
 	}
+	if personPortal("studentonly502") != personPortal("student502") || personPortal("studentonlyx") == personPortal("studentx") {
+		t.Error("a pupil written to alone and as their messages come are two chats")
+	}
 	for ghost, want := range map[string]string{"student502": "StudentOnly502", "studentonly502": "StudentOnly502", "ucitel11": "Ucitel11", "trieda7": ""} {
 		if got := sendID(makeUserID(ghost, "")); got != want {
 			t.Errorf("%s writes to %q", ghost, got)

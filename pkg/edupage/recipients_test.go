@@ -72,9 +72,11 @@ func TestRecipientsByRole(t *testing.T) {
 		t.Errorf("classmate %+v", s)
 	}
 	// EduPage's own list of the pupil's groups wins over the plans' pupils.
-	c.Data = school("Student501", map[string]any{"userGroups": []any{"StudPlan32"}})
-	if got := ids(c.Recipients()); !slices.Contains(got, "StudPlan32") || slices.Contains(got, "StudPlan31") {
-		t.Errorf("a pupil's userGroups: %v", got)
+	for _, groups := range []any{[]any{"StudPlan32"}, map[string]any{"StudPlan32": true}} {
+		c.Data = school("Student501", map[string]any{"userGroups": groups})
+		if got := ids(c.Recipients()); !slices.Contains(got, "StudPlan32") || slices.Contains(got, "StudPlan31") {
+			t.Errorf("a pupil's userGroups %v: %v", groups, got)
+		}
 	}
 
 	c.Data = school("Ucitel11", nil)
@@ -121,7 +123,7 @@ func TestSendMessageOptions(t *testing.T) {
 	defer srv.Close()
 	c := New(srv.URL+"/{school}", time.Second)
 	c.School = "s"
-	for _, opts := range []*Options{nil, {Important: true, Replies: "author"}, {Replies: "none"}, {Replies: "bogus"}} {
+	for _, opts := range []*Options{nil, {Important: true, Replies: "author"}, {Replies: "none"}, {}} {
 		if id, err := c.SendMessage(context.Background(), "StudTrieda7;Rodic601", "hi", nil, opts); err != nil || id != 42 {
 			t.Fatalf("%d %v", id, err)
 		}

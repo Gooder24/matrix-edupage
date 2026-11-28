@@ -41,12 +41,15 @@ counterpart.
   `create_group` of type `message` with the contact ids as participants (`studtrieda7` a class,
   `studplan12` a group, `studentonly5` a pupil, `ucitel3` a teacher, `rodic9` a parent, `ucitel*` and
   `studentonly*` everyone); each contact's second identifier (`edupage:Trieda7`, `edupage:Student5`)
-  also reaches the parents. `resolve_identifier` takes the same ids, several joined by `;`. That room's
-  messages each start a new EduPage message to all of them, checked against the list again when sent. A
-  teacher's message can carry edupage.org's choices as
+  also reaches the parents. `resolve_identifier` and `create_dm` take the same ids, several joined by `;`.
+  One person gets their own chat (a pupil one chat, whether written to alone or as their messages come);
+  a class, a group, several recipients or a pupil with the parents get a room whose every message starts
+  a new EduPage message to all of them, checked against what the signed-in account may write to, as the
+  school's data stood at its sign-in, before any file goes up. A teacher's new message can carry
+  edupage.org's choices as
   `"io.github.gooder24.edupage.options": {"important": true, "replies": "all" | "author" | "none"}`
-  (a read confirmation; who may answer). A room the bridge made for a message you sent to a class
-  only answers in its threads.
+  (a read confirmation; who may answer; without it none and everyone). A room the bridge made for a
+  message you sent to a class only answers in its threads.
 
 ## Setup
 

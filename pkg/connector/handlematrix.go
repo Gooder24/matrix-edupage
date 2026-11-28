@@ -63,22 +63,20 @@ func (ec *EduPageClient) HandleMatrixMessage(ctx context.Context, msg *bridgev2.
 	if root == 0 && to == "" && !isKomu {
 		return nil, ErrNoRecipient
 	}
-	opts, err := messageOptions(msg.Event)
-	if err != nil {
-		return nil, err
-	}
 	var id int64
-	err = ec.withSession(ctx, func(c *edupage.Client) error {
+	err := ec.withSession(ctx, func(c *edupage.Client) (err error) {
 		var o *edupage.Options
 		if root == 0 {
 			if isKomu {
-				var err error
 				if to, err = komuTo(c, komu); err != nil {
 					return err // before any file goes up
 				}
 			}
+			// Only a teacher's new message has the choices; everyone else's ignores them.
 			if c.Role() == edupage.RoleTeacher {
-				o = opts
+				if o, err = messageOptions(msg.Event); err != nil {
+					return err
+				}
 			}
 		}
 		// Uploaded with the session that sends, so a renewed session uploads them again.
@@ -90,7 +88,6 @@ func (ec *EduPageClient) HandleMatrixMessage(ctx context.Context, msg *bridgev2.
 			}
 			atts[path] = name
 		}
-		var err error
 		if root != 0 {
 			id, err = c.SendReply(ctx, root, text, atts)
 		} else {
