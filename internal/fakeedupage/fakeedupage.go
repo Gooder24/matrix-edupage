@@ -190,6 +190,22 @@ func (s *Server) TimelineOut(out bool) {
 	s.timelineOut = out
 }
 
+// Item is a copy of the item with this id, as the timeline gives it.
+func (s *Server) Item(id int) map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, it := range s.items {
+		if it["timelineid"] == strconv.Itoa(id) {
+			out := map[string]any{}
+			for k, v := range it {
+				out[k] = v
+			}
+			return out
+		}
+	}
+	return nil
+}
+
 // LoseAnswers makes the next n new messages reach EduPage while their answer is lost (502).
 func (s *Server) LoseAnswers(n int) {
 	s.mu.Lock()

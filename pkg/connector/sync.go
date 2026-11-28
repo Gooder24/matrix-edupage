@@ -10,6 +10,7 @@ import (
 
 	"github.com/rs/zerolog"
 	"maunium.net/go/mautrix/bridgev2"
+	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 	"maunium.net/go/mautrix/bridgev2/simplevent"
 	"maunium.net/go/mautrix/bridgev2/status"
@@ -563,7 +564,7 @@ func (ec *EduPageClient) queueNotices(ctx context.Context, items []edupage.Item,
 			portal, replyTo = thread.portal, parent
 		}
 		sender := ec.sender(schoolGhost, "")
-		if schoolNotice(it) {
+		if schoolNotice(it) && !ec.Main.weft() { // Weft's mode: every notice is the "EduPage" ghost's, as in Weft's Python bridge
 			sender = ec.sender(string(it.Owner), string(it.OwnerName))
 			if it.IsMine(userID) {
 				sender = ec.sender(userID, "")
@@ -577,7 +578,9 @@ func (ec *EduPageClient) queueNotices(ctx context.Context, items []edupage.Item,
 		base := simplevent.EventMeta{PortalKey: portal, Sender: sender, Timestamp: it.Time(), StreamOrder: id}
 		if len(existing) > 0 {
 			delete(ec.tries, id)
-			if noticeUpToDate(existing, n.sig) {
+			if adopted, err := ec.adoptImported(ctx, existing, n.sig); err != nil {
+				return err
+			} else if adopted || noticeUpToDate(existing, n.sig) {
 				continue
 			}
 			if len(n.files) > 0 {
@@ -605,4 +608,15 @@ func (ec *EduPageClient) queueNotices(ctx context.Context, items []edupage.Item,
 		})
 	}
 	return nil
+}
+
+// adoptImported gives a notice taken over from Weft's Python bridge this bridge's signature, unedited.
+func (ec *EduPageClient) adoptImported(ctx context.Context, parts []*database.Message, sig string) (bool, error) {
+	for _, p := range parts {
+		if meta, ok := p.Metadata.(*MessageMetadata); ok && p.PartID == "" && meta.Sig == importedSig {
+			meta.Sig = sig
+			return true, ec.Main.Bridge.DB.Message.Update(ctx, p)
+		}
+	}
+	return false, nil
 }

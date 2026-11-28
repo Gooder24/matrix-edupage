@@ -379,6 +379,9 @@ func TestWeft(t *testing.T) {
 		}) {
 			t.Fatal("the change never came")
 		}
+		if edit["sender"] != ghost("school") || c.find(room, isNotice("Mathematics: 1"))["sender"] != ghost("school") {
+			t.Errorf("a notice or its edit is not the EduPage ghost's: %v", edit["sender"])
+		}
 		nc, _ := edit["content"].(map[string]any)["m.new_content"].(map[string]any)
 		if v, _ := nc["sk.karchi.edupage"].(float64); int(v) != fake.Grade || nc["sk.karchi.edupage.kind"] != "znamka" {
 			t.Errorf("m.new_content %v", nc)

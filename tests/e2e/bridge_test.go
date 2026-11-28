@@ -112,6 +112,23 @@ func (e *env) provision(method, path string, body any, out any) error {
 // setup starts the homeserver, the fake and the bridge. weft, when given, is the bridge's network.weft block
 // (Weft's mode, with a double puppet for the user).
 func setup(t *testing.T, poll string, weft ...string) *env {
+	w := ""
+	if len(weft) > 0 {
+		w = weft[0]
+	}
+	return setupWith(t, poll, w, nil)
+}
+
+// boot is what a test may prepare before the bridge starts: the homeserver (through its appservice token)
+// and the bridge's database file.
+type boot struct {
+	hs, asToken, db string
+	c               *mx
+	fake            *fakeedupage.Server
+	bin             string
+}
+
+func setupWith(t *testing.T, poll, weft string, before func(b *boot)) *env {
 	tuwunel := os.Getenv("TUWUNEL")
 	if tuwunel == "" {
 		t.Skip("TUWUNEL is not set")
@@ -147,7 +164,7 @@ namespaces:
 `, brPort, asToken, hsToken, server, server)
 	must(t, os.WriteFile(filepath.Join(apps, "edupage.yaml"), []byte(registration), 0o600))
 	weftConf, puppetConf := "", ""
-	if len(weft) > 0 {
+	if weft != "" {
 		dpToken := secret()
 		must(t, os.WriteFile(filepath.Join(apps, "doublepuppet.yaml"), []byte(fmt.Sprintf(`id: doublepuppet
 url: null
@@ -160,7 +177,7 @@ namespaces:
   - regex: '@.*:%s'
     exclusive: false
 `, dpToken, secret(), server)), 0o600))
-		weftConf = "    weft:\n" + weft[0]
+		weftConf = "    weft:\n" + weft
 		puppetConf = fmt.Sprintf("double_puppet:\n    secrets:\n        %s: as_token:%s\n", server, dpToken)
 	}
 	hsConf := fmt.Sprintf(`[global]
@@ -280,6 +297,9 @@ provisioning:
       format: pretty
 `, fake.Template(), poll, weftConf, c.userID, filepath.Join(dir, "bridge.db"), proxy.URL, server, brPort, brPort, asToken, hsToken, provSecret, puppetConf)
 	must(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(config), 0o600))
+	if before != nil {
+		before(&boot{hs: hsURL, asToken: asToken, db: filepath.Join(dir, "bridge.db"), c: c, fake: fake, bin: dir})
+	}
 	brLogPath := filepath.Join(dir, "bridge.log")
 	brLog, _ := os.Create(brLogPath)
 	br := exec.Command(bin, "-c", filepath.Join(dir, "config.yaml"), "-n")

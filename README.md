@@ -125,6 +125,13 @@ answers its thread, a file is its own media event, and "new message to a class" 
 - `calendar_url`: the upcoming tests go into Weft's calendar "Testy" at their lesson. `timetable_url` and
   `timetable_token`: a new substitution or school event asks the timetable backend to read EduPage again.
 
+`weft-import` (`go build ./cmd/weft-import`) takes over a running Weft: with both bridges stopped,
+`weft-import -db bridge.db -state <the Python bridge's STATE_DIR> -user @you:server` copies the login, the
+room, every bridged message and notice, the people, the kept items, the copied attachments and the calendar's
+record into the bridge's database, so the bridge carries on in the same room without posting anything again.
+The Python bridge's files are only read; going back to it means starting it again, and it posts what came
+meanwhile once more.
+
 A send is written down before it goes, so a lost answer never sends it twice: a poll that finds it gives the
 ✓, and after ten minutes without it the user is told it did not go (taken back if it shows up later).
 

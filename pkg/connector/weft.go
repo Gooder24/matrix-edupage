@@ -26,6 +26,7 @@ import (
 
 	"maunium.net/go/mautrix"
 	"maunium.net/go/mautrix/appservice"
+	"maunium.net/go/mautrix/bridgev2/database"
 	"maunium.net/go/mautrix/bridgev2/matrix"
 	"maunium.net/go/mautrix/bridgev2/networkid"
 
@@ -79,9 +80,9 @@ var schema = []string{
 	`CREATE TABLE IF NOT EXISTS edupage_attachment (login TEXT NOT NULL, url TEXT NOT NULL, file TEXT NOT NULL, PRIMARY KEY (login, url))`,
 }
 
-func (ec *EduPageConnector) makeTables(ctx context.Context) error {
+func makeTables(ctx context.Context, db *database.Database) error {
 	for _, q := range schema {
-		if _, err := ec.Bridge.DB.Exec(ctx, q); err != nil {
+		if _, err := db.Exec(ctx, q); err != nil {
 			return err
 		}
 	}
