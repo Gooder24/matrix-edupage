@@ -133,7 +133,8 @@ func (it *Item) Message() string {
 	return strings.TrimSpace(text)
 }
 
-// Attachments maps the item's file paths on EduPage to their names.
+// Attachments maps the item's file paths on EduPage to their names: a first message keeps them as
+// {path: name} in "attachements", a reply as [{src, name}] in "attachments".
 func (it *Item) Attachments() map[string]string {
 	raw, _ := it.Data()["attachements"].(map[string]any)
 	out := make(map[string]string, len(raw))
@@ -141,6 +142,19 @@ func (it *Item) Attachments() map[string]string {
 		if s, ok := name.(string); ok {
 			out[path] = s
 		}
+	}
+	list, _ := it.Data()["attachments"].([]any)
+	for _, f := range list {
+		m, _ := f.(map[string]any)
+		src, _ := m["src"].(string)
+		name, _ := m["name"].(string)
+		if src == "" {
+			continue
+		}
+		if name == "" {
+			name = "subor"
+		}
+		out[src] = name
 	}
 	return out
 }

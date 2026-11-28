@@ -39,6 +39,18 @@ type MaterialMeta struct {
 type FileMeta struct {
 	Name string `json:"name"`
 	Src  string `json:"src"`
+	// Copy is the file in Matrix, kept in Weft's mode so that an edit of the notice does not copy it again.
+	Copy *MatrixFile `json:"copy,omitempty"`
+}
+
+// MatrixFile is a file copied into Matrix, as Weft's content keys list it.
+type MatrixFile struct {
+	Name     string `json:"name"`
+	URL      string `json:"url"`
+	MimeType string `json:"mimetype"`
+	Size     int    `json:"size"`
+	W        int    `json:"w,omitempty"`
+	H        int    `json:"h,omitempty"`
 }
 
 type userLoginMetadata UserLoginMetadata
@@ -74,6 +86,13 @@ type MessageMetadata struct {
 	// many times the files were tried; later polls try again a few times.
 	Failed bool `json:"failed,omitempty"`
 	Tries  int  `json:"tries,omitempty"`
+	// On a thread's first message: who wrote it (EduPage's id) and whom a reply may go to
+	// (edupage.ReplyAudience), so that a reply to a class goes to its author unless the user chose all.
+	Owner    string `json:"owner,omitempty"`
+	Audience string `json:"audience,omitempty"`
+	// Own: the user wrote it. A first message without Owner (bridged before it was kept) is answered only
+	// when it is the user's own.
+	Own bool `json:"own,omitempty"`
 }
 
 const (

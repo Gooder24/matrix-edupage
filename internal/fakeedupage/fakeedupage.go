@@ -71,6 +71,9 @@ type Server struct {
 	left        map[string]string // teacher → the day they left
 	failures    map[string]int    // file path → how many more downloads fail
 	timelineOut bool              // the timeline answers 503
+	ttCalls     map[string]int
+	lose        int // the next createItems keep the message but answer 502, as if the answer was lost
+	swallow     int // the next createItems answer 502 and keep nothing yet
 }
 
 func stamp(t time.Time) string { return t.In(edupage.Location).Format(time.DateTime) }
@@ -110,6 +113,7 @@ func New() *Server {
 	s.Grade = s.add(map[string]any{"typ": "znamka", "vlastnik": Bea, "vlastnik_meno": "Bea Teacher", "text": "Mathematics: 1",
 		"cas_pridania": stamp(now.Add(-50 * time.Minute))})
 	s.files["/files/card.png"] = PNG
+	s.files["/files/trip.pdf"] = []byte("%PDF-1.4 trip")
 	s.materials["77"] = map[string]any{"cardids": []any{"1"}, "cardsData": map[string]any{"1": map[string]any{
 		"content": mustJSON(map[string]any{"widgetClass": "CardWidget", "widgets": []any{
 			map[string]any{"widgetClass": "TextETestWidget", "props": map[string]any{"htmlText": "<p>Read page 12</p>"}},
@@ -184,6 +188,20 @@ func (s *Server) TimelineOut(out bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.timelineOut = out
+}
+
+// LoseAnswers makes the next n new messages reach EduPage while their answer is lost (502).
+func (s *Server) LoseAnswers(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lose = n
+}
+
+// Swallow makes the next n new messages get a 502 and stay away until the test adds them (Add).
+func (s *Server) Swallow(n int) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.swallow = n
 }
 
 // FailFile makes the next n downloads of a file fail.
@@ -303,9 +321,10 @@ func (s *Server) userPage(w http.ResponseWriter) {
 			"502": map[string]any{"firstname": "Bo", "lastname": "Classmate", "classid": "7"},
 			"503": map[string]any{"firstname": "Cid", "lastname": "Other", "classid": "8"},
 		},
-		"classes": map[string]any{"7": map[string]any{"short": "7.A", "teacherid": "12"}, "8": map[string]any{"short": "8.B"}},
-		"plans":   map[string]any{"31": map[string]any{"triedaMeno": "7.A", "predmetMeno": "Mathematics", "students": []any{"501", "502"}}},
-		"parents": map[string]any{"601": map[string]any{"firstname": "Pat", "lastname": "Parent", "studentids": []any{"502"}}},
+		"classes":  map[string]any{"7": map[string]any{"short": "7.A", "teacherid": "12"}, "8": map[string]any{"short": "8.B"}},
+		"subjects": map[string]any{"5": map[string]any{"name": "Mathematics", "short": "MAT"}, "6": map[string]any{"name": "History", "short": "HIS"}},
+		"plans":    map[string]any{"31": map[string]any{"triedaMeno": "7.A", "predmetMeno": "Mathematics", "students": []any{"501", "502"}}},
+		"parents":  map[string]any{"601": map[string]any{"firstname": "Pat", "lastname": "Parent", "studentids": []any{"502"}}},
 		"teachers": map[string]any{
 			"11": map[string]any{"firstname": "Bea", "lastname": "Teacher"},
 			"12": map[string]any{"firstname": "Cyril", "lastname": "Teacher"},
@@ -421,10 +440,20 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.json(w, map[string]any{"status": "ok", "data": map[string]any{"file": where, "name": header.Filename}})
 	case path == "/timeline/" && q.Get("akcia") == "createItem":
 		s.log = append(s.log, Entry{Path: "createItem", Form: form})
+		if s.swallow > 0 {
+			s.swallow--
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
 		var atts map[string]any
 		_ = json.Unmarshal([]byte(form.Get("attachements")), &atts)
 		id := s.add(map[string]any{"typ": "sprava", "vlastnik": Me, "vlastnik_meno": "Alex Pupil", "user": form.Get("selectedUser"),
 			"text": form.Get("text"), "cas_pridania": stamp(time.Now()), "data": map[string]any{"attachements": atts}})
+		if s.lose > 0 {
+			s.lose--
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
 		s.rpcAnswer(w, map[string]any{"changes": []any{map[string]any{"timelineid": strconv.Itoa(id)}}})
 	case path == "/timeline/" && q.Get("akcia") == "createReply":
 		s.log = append(s.log, Entry{Path: "createReply", Form: form})
@@ -439,6 +468,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		_ = r.ParseForm()
 		s.log = append(s.log, Entry{Path: "getETestData", Form: r.PostForm})
 		s.json(w, map[string]any{"materialData": s.materials[r.PostForm.Get("testid")]})
+	case path == "/znamky/":
+		s.gradePage(w)
+	case strings.HasPrefix(path, "/timetable/server/"):
+		s.tt(w, q.Get("__func"))
 	case strings.HasPrefix(path, "/files/"):
 		data, ok := s.files[path]
 		if s.failures[path] > 0 {
@@ -477,4 +510,51 @@ func (s *Server) timeline(w http.ResponseWriter, r *http.Request, q url.Values) 
 	}
 	sort.SliceStable(out, func(i, j int) bool { return fmt.Sprint(out[i]["cas_pridania"]) > fmt.Sprint(out[j]["cas_pridania"]) })
 	s.json(w, map[string]any{"timelineItems": out, "homeworks": s.homeworks})
+}
+
+// gradePage is the grade book with one grade from Bea in Mathematics.
+func (s *Server) gradePage(w http.ResponseWriter) {
+	data := map[string]any{
+		"predmety":       map[string]any{"5": map[string]any{"p_meno": "Mathematics", "p_skratka": "MAT"}},
+		"ucitelia":       map[string]any{"11": map[string]any{"firstname": "Bea", "lastname": "Teacher"}},
+		"vsetkyUdalosti": map[string]any{"edupage": map[string]any{"900": map[string]any{"PredmetID": "5", "p_meno": "Fractions", "p_vaha": 20}}},
+		"vsetkyZnamky": []any{map[string]any{"udalostid": "900", "znamkaid": "9001", "data": "1", "datum": stamp(time.Now().Add(-2 * time.Hour)),
+			"ucitelid": "11", "predmetid": "5"}},
+	}
+	fmt.Fprintf(w, "<html><script>$j(function() {\n$j('#grades').znamkyStudentViewer(%s);\n});</script></html>", mustJSON(data))
+}
+
+// TTCalls are the timetable calls the bridge made, by function.
+func (s *Server) TTCalls() map[string]int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := map[string]int{}
+	for k, v := range s.ttCalls {
+		out[k] = v
+	}
+	return out
+}
+
+// tt answers the timetable viewer: Bea has her own colour, Cyril's comes from his Mathematics lesson, and Alex
+// has Mathematics in the group "Group 1".
+func (s *Server) tt(w http.ResponseWriter, fn string) {
+	if s.ttCalls == nil {
+		s.ttCalls = map[string]int{}
+	}
+	s.ttCalls[fn]++
+	lesson := map[string]any{"type": "card", "subjectid": "5", "date": time.Now().In(edupage.Location).Format(time.DateOnly), "starttime": "08:00",
+		"groupnames": []any{"Group 1"}}
+	var r map[string]any
+	switch fn {
+	case "getTTViewerData":
+		r = map[string]any{"regular": map[string]any{"default_num": "1"}}
+	case "regularttGetData":
+		r = map[string]any{"dbiAccessorRes": map[string]any{"tables": []any{
+			map[string]any{"id": "teachers", "data_rows": []any{map[string]any{"id": "11", "color": "#AA3355"}}},
+			map[string]any{"id": "subjects", "data_rows": []any{map[string]any{"id": "5", "color": "#3355AA"}}},
+		}}}
+	case "curentttGetData":
+		r = map[string]any{"ttitems": []any{lesson}}
+	}
+	s.json(w, map[string]any{"r": r})
 }

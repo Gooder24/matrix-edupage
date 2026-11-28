@@ -283,7 +283,7 @@ func (c *Client) Upload(ctx context.Context, name, mimeType string, data []byte)
 		return "", "", ErrSessionExpired
 	}
 	if answer.Status != "ok" || answer.Data.File == "" {
-		return "", "", fmt.Errorf("edupage did not take the file %s", name)
+		return "", "", fmt.Errorf("%w %s", ErrFileRefused, name)
 	}
 	if answer.Data.Name != "" {
 		name = answer.Data.Name
@@ -291,60 +291,46 @@ func (c *Client) Upload(ctx context.Context, name, mimeType string, data []byte)
 	return answer.Data.File, name, nil
 }
 
-type changes struct {
-	Changes []struct {
-		TimelineID json.Number `json:"timelineid"`
-	} `json:"changes"`
-}
-
-func (c *Client) created(data []byte) (int64, error) {
-	decoded, err := DecodeResponse(string(data))
-	if err != nil {
-		return 0, err
-	}
-	var ch changes
-	dec := json.NewDecoder(bytes.NewReader(decoded))
-	dec.UseNumber()
-	if dec.Decode(&ch) != nil {
-		return 0, ErrSessionExpired
-	}
-	for _, change := range ch.Changes {
-		if id, err := change.TimelineID.Int64(); err == nil {
-			return id, nil
-		}
-	}
-	return 0, errors.New("edupage did not accept the message")
-}
-
-// SendMessage starts a new message, like edupage.org's "New message", and returns its id. to is one
-// recipient id or several joined by ";" (see Recipients), attachments maps each uploaded file's EduPage
-// path to its name, and opts are a teacher's choices (nil for everyone else).
-func (c *Client) SendMessage(ctx context.Context, to, text string, attachments map[string]string, opts *Options) (int64, error) {
+// SendMessage starts a new message, like edupage.org's "New message", and returns its id (0 when EduPage
+// took it without saying which; a later read finds it). to is one recipient id or several joined by ";" (see
+// Recipients), attachments maps each uploaded file's EduPage path to its name, and opts are a teacher's
+// choices (nil for everyone else). ErrUnsure: it may have gone, never send it again.
+func (c *Client) SendMessage(ctx context.Context, to, text string, attachments map[string]string, opts *Options, chk Check) (int64, error) {
 	if attachments == nil {
 		attachments = map[string]string{}
 	}
 	fields := append([]Pair{{"selectedUser", to}, {"text", text}, {"attachements", pyJSON(attachments)}}, opts.fields()...)
-	_, data, err := c.postForm(ctx, c.Base()+"/timeline/?=&akcia=createItem&eqav=1&maxEqav=7", EncodeRequestBody(append(fields, Pair{"typ", "sprava"})))
+	data, err := c.postSend(ctx, c.Base()+"/timeline/?=&akcia=createItem&eqav=1&maxEqav=7", EncodeRequestBody(append(fields, Pair{"typ", "sprava"})))
 	if err != nil {
 		return 0, err
 	}
-	return c.created(data)
+	return c.sentID(ctx, data, text, 0, chk)
 }
 
-// SendReply answers in the thread whose first message is root and returns the new message's id.
-func (c *Client) SendReply(ctx context.Context, root int64, text string, attachments map[string]string) (int64, error) {
+// SendReply answers in the thread whose first message is root, to recipient: "" is everyone the thread
+// went to, an author's id (see ReplyRecipient) that author alone. It returns the new message's id like
+// SendMessage.
+func (c *Client) SendReply(ctx context.Context, root int64, recipient, text string, attachments map[string]string, chk Check) (int64, error) {
 	if attachments == nil {
 		attachments = map[string]string{}
 	}
-	_, data, err := c.postForm(ctx, c.Base()+"/timeline/?akcia=createReply&eqav=1&maxEqav=7", EncodeRequestBody([]Pair{
-		{"groupid", fmt.Sprint(root)}, {"recipient", ""}, {"text", text},
+	data, err := c.postSend(ctx, c.Base()+"/timeline/?akcia=createReply&eqav=1&maxEqav=7", EncodeRequestBody([]Pair{
+		{"groupid", fmt.Sprint(root)}, {"recipient", recipient}, {"text", text},
 		{"moredata", pyJSON(map[string]any{"attachements": attachments})},
 	}))
 	if err != nil {
 		return 0, err
 	}
-	return c.created(data)
+	return c.sentID(ctx, data, text, root, chk)
 }
+
+// ErrFileRefused: EduPage would not take a file (its type or size).
+var ErrFileRefused = errors.New("edupage did not take the file")
+
+// ErrTooLarge: a file is larger than a download's limit.
+var ErrTooLarge = errors.New("the file is too large")
+
+var reFileStore = regexp.MustCompile(`^cloud-([0-9]+|[a-z])\.edupage\.org$`)
 
 // Download reads a file from the school's pages with the session. Other addresses are refused.
 func (c *Client) Download(ctx context.Context, addr string, limit int64) ([]byte, string, error) {
@@ -361,7 +347,9 @@ func (c *Client) Download(ctx context.Context, addr string, limit int64) ([]byte
 		if len(via) >= 10 {
 			return errors.New("too many redirects")
 		}
-		if r.URL.Host != req.URL.Host || !c.SameSite(r.URL.String()) {
+		// The school's own pages, or EduPage's file store (cloud-2 or cloud-b.edupage.org), where an
+		// elearning address sends its file.
+		if !(r.URL.Host == req.URL.Host && c.SameSite(r.URL.String())) && !(r.URL.Scheme == "https" && reFileStore.MatchString(r.URL.Host)) {
 			return fmt.Errorf("redirected off the school's pages: %s", r.URL.Host)
 		}
 		return nil
@@ -379,7 +367,7 @@ func (c *Client) Download(ctx context.Context, addr string, limit int64) ([]byte
 		return nil, "", err
 	}
 	if int64(len(data)) > limit {
-		return nil, "", fmt.Errorf("the file is larger than %d bytes", limit)
+		return nil, "", fmt.Errorf("%w: more than %d bytes", ErrTooLarge, limit)
 	}
 	mimeType, _, _ := strings.Cut(resp.Header.Get("Content-Type"), ";")
 	mimeType = strings.TrimSpace(mimeType)

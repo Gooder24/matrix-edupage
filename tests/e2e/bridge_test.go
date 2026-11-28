@@ -109,7 +109,9 @@ func (e *env) provision(method, path string, body any, out any) error {
 	return nil
 }
 
-func setup(t *testing.T, poll string) *env {
+// setup starts the homeserver, the fake and the bridge. weft, when given, is the bridge's network.weft block
+// (Weft's mode, with a double puppet for the user).
+func setup(t *testing.T, poll string, weft ...string) *env {
 	tuwunel := os.Getenv("TUWUNEL")
 	if tuwunel == "" {
 		t.Skip("TUWUNEL is not set")
@@ -144,6 +146,23 @@ namespaces:
     exclusive: true
 `, brPort, asToken, hsToken, server, server)
 	must(t, os.WriteFile(filepath.Join(apps, "edupage.yaml"), []byte(registration), 0o600))
+	weftConf, puppetConf := "", ""
+	if len(weft) > 0 {
+		dpToken := secret()
+		must(t, os.WriteFile(filepath.Join(apps, "doublepuppet.yaml"), []byte(fmt.Sprintf(`id: doublepuppet
+url: null
+as_token: %s
+hs_token: %s
+sender_localpart: doublepuppet
+rate_limited: false
+namespaces:
+  users:
+  - regex: '@.*:%s'
+    exclusive: false
+`, dpToken, secret(), server)), 0o600))
+		weftConf = "    weft:\n" + weft[0]
+		puppetConf = fmt.Sprintf("double_puppet:\n    secrets:\n        %s: as_token:%s\n", server, dpToken)
+	}
 	hsConf := fmt.Sprintf(`[global]
 server_name = "%s"
 database_path = "%s"
@@ -227,7 +246,7 @@ appservice_dir = "%s"
     arrivals: false
     meals: false
     max_file_size: 26214400
-bridge:
+%sbridge:
     personal_filtering_spaces: false
     portal_create_filter:
         mode: deny
@@ -254,12 +273,12 @@ appservice:
     username_template: edupage_{{.}}
 provisioning:
     shared_secret: %s
-logging:
+%slogging:
     min_level: debug
     writers:
     - type: stdout
       format: pretty
-`, fake.Template(), poll, c.userID, filepath.Join(dir, "bridge.db"), proxy.URL, server, brPort, brPort, asToken, hsToken, provSecret)
+`, fake.Template(), poll, weftConf, c.userID, filepath.Join(dir, "bridge.db"), proxy.URL, server, brPort, brPort, asToken, hsToken, provSecret, puppetConf)
 	must(t, os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(config), 0o600))
 	brLogPath := filepath.Join(dir, "bridge.log")
 	brLog, _ := os.Create(brLogPath)

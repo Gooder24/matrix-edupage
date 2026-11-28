@@ -56,6 +56,9 @@ type EduPageClient struct {
 	// slowNow: chats past the cap whose room got no answer in this poll; after two, the others past the cap wait.
 	slowNow int
 	saveMu  sync.Mutex
+	// linkMu: a send that saves its message and a poll that finds it on EduPage take turns.
+	linkMu sync.Mutex
+	wft    weftState
 }
 
 var (
@@ -249,6 +252,11 @@ func (ec *EduPageClient) GetChatInfo(_ context.Context, portal *bridgev2.Portal)
 	members.MemberMap.Set(ec.member(ec.ownID()))
 	info := &bridgev2.ChatInfo{Members: members}
 	switch person, isPerson := portalPerson(portal.ID); {
+	case portal.ID == schoolPortal && ec.Main.weft():
+		// Weft's one room of all EduPage: its people join as they write.
+		info.Type = ptr.Ptr(database.RoomTypeGroupDM)
+		info.Name = ptr.Ptr("EduPage")
+		members.MemberMap.Set(ec.member(schoolGhost))
 	case portal.ID == schoolPortal:
 		info.Type = ptr.Ptr(database.RoomTypeDM)
 		info.Name = ptr.Ptr("EduPage")
@@ -291,7 +299,7 @@ func (ec *EduPageClient) GetUserInfo(_ context.Context, ghost *bridgev2.Ghost) (
 }
 
 func (ec *EduPageClient) GetCapabilities(_ context.Context, portal *bridgev2.Portal) *event.RoomFeatures {
-	if portal.ID == schoolPortal {
+	if portal.ID == schoolPortal && !ec.Main.weft() {
 		return noticeFeatures()
 	}
 	return roomFeatures(ec.Main.Config.MaxFileSize)

@@ -95,21 +95,38 @@ The `network` section of `config.yaml`:
 | `settle_days` | `7` | On that first poll, older messages are marked read (with double puppeting). |
 | `arrivals`, `meals` | `false` | Bridge arrival and meal notices too (EduPage sends many). |
 | `max_file_size` | 25 MiB | Larger files are not bridged. |
+| `weft.enabled` | `false` | Weft's mode (below). |
+| `weft.calendar_url` | | Weft's calendar service, for the calendar "Testy". |
+| `weft.timetable_url`, `weft.timetable_token` | | The timetable backend asked to read EduPage again after a substitution. |
 
-## Differences from Weft's EduPage bridge
+## Weft's mode
 
-This bridge replaces the Python bridge of [Weft](https://github.com/Gooder24/weft), with two differences:
-each person has their own room instead of one EduPage room, and the parts that only Weft uses stay out:
-the grade book and notice rules in account data, the "Testy" calendar of upcoming tests, the nudge that has
-the timetable read again after a substitution, each teacher's colour, and the heartbeat Weft shows. Ghost IDs
-(`edupage_ucitel123`) are the same. Content keys under `sk.karchi.edupage.*` (`kind`, `to`, `actions`,
-`signin`) carry what Weft draws; other clients ignore them.
+This bridge replaces the Python bridge of [Weft](https://github.com/Gooder24/weft). By default each person
+has their own room and sending works the Matrix way: a message in a person's room goes to that person, a reply
+answers its thread, a file is its own media event, and "new message to a class" is the contact list with
+`create_group`. Ghost IDs (`edupage_ucitel123`) are the same in both modes, and content keys under
+`sk.karchi.edupage.*` (`kind`, `to`, `actions`, `signin`) carry what Weft draws; other clients ignore them.
 
-Sending works the Matrix way: a message in a person's room goes to that person, a reply answers its thread,
-a file is its own media event, and Weft's "Komu" list is the contact list with `create_group`. Weft's
-composer for the Python bridge instead sends an `m.text` with an explicit recipient and attachment list
-(`sk.karchi.edupage.recipients`, `sk.karchi.edupage.options`) into the one shared room; it has to change
-before Weft can switch.
+`network.weft.enabled: true` gives Weft the Matrix contract of its Python bridge instead:
+
+- All of EduPage is one room "EduPage" (portal `school`): messages as threads whose replies answer the
+  thread's first message, notices with their files copied into one event (`sk.karchi.edupage.files`), the
+  item id as `sk.karchi.edupage` on every bridged event (0 on the bridge bot's own notices).
+- A message from Weft says whom it goes to: `sk.karchi.edupage.recipient` (a ghost),
+  `sk.karchi.edupage.recipients` (EduPage's ids from the list below) with a teacher's
+  `sk.karchi.edupage.options`, and on a reply `sk.karchi.edupage.reply_to: "all"` for everyone the thread
+  went to. Why one did not go is the bot's reply in Slovak.
+- `GET /_matrix/provision/v3/weft/contacts` lists the teachers, the user's role and every recipient a new
+  message may have; `POST /_matrix/provision/v3/weft/attachment {url}` copies one attachment of a message into
+  Matrix when Weft shows it.
+- With double puppeting it keeps the user's account data: the grade book (`sk.karchi.edupage.grades`),
+  teachers' colours (`.people`), which subjects and notices are the user's (`.facts`, read with `.rules`),
+  whom a thread's replies may go to (`.replies`); it reads `.prefs` for arrivals and meals.
+- `calendar_url`: the upcoming tests go into Weft's calendar "Testy" at their lesson. `timetable_url` and
+  `timetable_token`: a new substitution or school event asks the timetable backend to read EduPage again.
+
+A send is written down before it goes, so a lost answer never sends it twice: a poll that finds it gives the
+✓, and after ten minutes without it the user is told it did not go (taken back if it shows up later).
 
 ## Tests
 
@@ -121,9 +138,10 @@ TUWUNEL=/path/to/tuwunel go test ./tests/e2e -v       # bridge + throwaway Tuwun
 The end-to-end test starts the bridge as its own process between a temporary
 [Tuwunel](https://github.com/matrix-construct/tuwunel) homeserver and `internal/fakeedupage`, signs in
 (password, school found through login1, confirmation in the app, mailed code, an expired session, a changed
-password) and checks messages, notices, sending, room features and the teacher search. Nothing reaches
+password) and checks messages, notices, sending, room features and the teacher search; `TestWeft` runs Weft's mode
+with stand-ins for Weft's calendar and the timetable backend. Nothing reaches
 edupage.org or any other server. Not covered there: a successful sign-in through the old `edubarLogin.php`
-form (the fake only refuses on it), double puppeting, and arrival and meal notices turned on.
+form (the fake only refuses on it), double puppeting outside Weft's mode, and arrival and meal notices turned on.
 
 `E2E_MEASURE=5m` measures the bridge signed in and polling every 30 s against the fake: on a laptop it used
 about 31 MB of memory and 0.4–0.9 s of CPU per hour. Weft's Python bridge used 33 MB and about 1.8 s per

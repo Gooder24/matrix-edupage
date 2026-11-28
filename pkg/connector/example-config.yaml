@@ -13,3 +13,13 @@ arrivals: false
 meals: false
 # Files larger than this are not bridged (EduPage itself takes up to 25 MB).
 max_file_size: 26214400
+# Weft (github.com/Gooder24/weft) keeps all of EduPage in one room and reads more than other clients:
+# grades, teacher colours and whose subjects are whose in account data, upcoming tests in its calendar.
+# Leave it off for any other client.
+weft:
+    enabled: false
+    # Weft's calendar service (the "Testy" calendar); empty leaves it alone.
+    calendar_url: ""
+    # The timetable backend asked to read EduPage again after a substitution notice; empty is off.
+    timetable_url: ""
+    timetable_token: ""

@@ -20,11 +20,16 @@ type Recipient struct {
 	Kind    string // class, group, teacher, student, parent or all
 	// Own: a class the signed-in teacher is the class teacher of.
 	Own bool
-	// Class is a pupil's or a parent's child's class; Children a parent's children.
+	// Class is a pupil's or a parent's child's class (ClassID its id); Children a parent's children.
 	Class    string
+	ClassID  string
 	Children []string
 	// Count is how many pupils a class or group has, when EduPage says.
 	Count int
+	// A teacher's gender ("M", "F") and the classes they are class teacher of; a pupil's group's teacher.
+	Gender         string
+	ClassTeacherOf []string
+	Teacher        string
 }
 
 // Roles as Role gives them.
@@ -35,8 +40,11 @@ const (
 )
 
 // Role is what the signed-in person is at the school; an account EduPage does not name is a pupil's.
-func (c *Client) Role() string {
-	m := reUserID.FindStringSubmatch(c.UserID())
+func (c *Client) Role() string { return RoleOf(c.UserID()) }
+
+// RoleOf is the role of the person with this EduPage user id (Ucitel12 a teacher, Rodic3 a parent).
+func RoleOf(userID string) string {
+	m := reUserID.FindStringSubmatch(userID)
 	if m == nil {
 		return RoleStudent
 	}
@@ -120,7 +128,14 @@ func (c *Client) Recipients() []Recipient {
 	}
 	for tid, t := range teachers {
 		if reDigits.MatchString(tid) && current(t) && (role != RoleTeacher || tid != me) {
-			add(Recipient{ID: "Ucitel" + tid, Name: name(t), Kind: "teacher"})
+			var led []string
+			for cid, cl := range classes {
+				if s := short(cid); s != "" && (text(cl["teacherid"]) == tid || text(cl["teacher2id"]) == tid) {
+					led = append(led, s)
+				}
+			}
+			slices.Sort(led)
+			add(Recipient{ID: "Ucitel" + tid, Name: name(t), Kind: "teacher", Gender: text(t["gender"]), ClassTeacherOf: led})
 		}
 	}
 	if role == RoleParent {
@@ -182,11 +197,16 @@ func (c *Client) Recipients() []Recipient {
 		if cls == "" {
 			cls = short(text(plan["triedaid"]))
 		}
-		title := subject // named as EduPage names them: "III. A · Slovenský jazyk a literatúra - Literatúra"
+		title := subject // named as EduPage names them: "2. B · Slovenský jazyk - Literatúra"
 		if cls != "" {
 			title = cls + " · " + subject
 		}
 		r := Recipient{ID: "StudPlan" + pid, Parents: "Plan" + pid, Name: title, Kind: "group"}
+		if role == RoleStudent {
+			if r.Teacher = text(plan["menaUcitelov"]); r.Teacher == "" {
+				r.Teacher = name(teachers[text(plan["ucitelid"])])
+			}
+		}
 		if isList {
 			r.Count = len(list)
 		}
@@ -195,7 +215,7 @@ func (c *Client) Recipients() []Recipient {
 	for sid, st := range students {
 		cid := text(st["classid"])
 		if reDigits.MatchString(sid) && current(st) && sid != me && (role == RoleTeacher || mine != "" && cid == mine) {
-			add(Recipient{ID: "StudentOnly" + sid, Parents: "Student" + sid, Name: name(st), Kind: "student", Class: short(cid)})
+			add(Recipient{ID: "StudentOnly" + sid, Parents: "Student" + sid, Name: name(st), Kind: "student", Class: short(cid), ClassID: cid})
 		}
 	}
 	if role == RoleTeacher {
@@ -208,8 +228,9 @@ func (c *Client) Recipients() []Recipient {
 			for _, k := range kids {
 				if st, ok := students[text(k)]; ok {
 					r.Children = append(r.Children, name(st))
-					if r.Class == "" {
-						r.Class = short(text(st["classid"]))
+					if r.ClassID == "" {
+						r.ClassID = text(st["classid"])
+						r.Class = short(r.ClassID)
 					}
 				}
 			}

@@ -93,6 +93,7 @@ func (ec *EduPageClient) poll(ctx context.Context) error {
 	}
 	var items []edupage.Item
 	var edu *edupage.Client
+	readAt := time.Now() // a send is judged by what EduPage showed then, not by when the poll ends
 	err := ec.withSession(ctx, func(c *edupage.Client) (err error) {
 		edu = c
 		items, err = c.Everything(ctx, since)
@@ -110,6 +111,13 @@ func (ec *EduPageClient) poll(ctx context.Context) error {
 		}
 		return items[i].ID.Int() < items[j].ID.Int()
 	})
+	if err = ec.keepRaw(ctx, items); err != nil {
+		zerolog.Ctx(ctx).Warn().Err(err).Msg("Failed to keep the items read")
+	}
+	if ec.Main.weft() {
+		ec.readPrefs(ctx)
+		ec.nudgeTimetable(ctx, items)
+	}
 	ec.readMaterials(ctx, items)
 	ec.roomsDown, ec.failedNow, ec.slowNow = false, map[networkid.PortalKey]bool{}, 0
 	if ec.tries == nil {
@@ -124,6 +132,12 @@ func (ec *EduPageClient) poll(ctx context.Context) error {
 		back.hold(since)
 		if !pending.IsZero() {
 			back.hold(pending)
+		}
+	}
+	if err == nil {
+		ec.settlePending(ctx, readAt)
+		if ec.Main.weft() {
+			ec.weftAfterPoll(ctx, edu, items)
 		}
 	}
 	if !backfilled || !back.t.Equal(pending) || ec.unsaved {
@@ -250,6 +264,9 @@ var reNumeric = regexp.MustCompile(`^\d+$`)
 // counterpart is the portal of a thread's first message: the person who wrote it, or for one the user
 // wrote, the person or group it went to.
 func (ec *EduPageClient) counterpart(it *edupage.Item, userID string) networkid.PortalID {
+	if ec.Main.weft() {
+		return schoolPortal // Weft has all of EduPage in one room
+	}
 	if !it.IsMine(userID) {
 		return personPortal(makeUserID(string(it.Owner), string(it.OwnerName)))
 	}
@@ -335,6 +352,15 @@ func (ec *EduPageClient) queueMessages(ctx context.Context, items []edupage.Item
 		if info.portal.ID == "" {
 			info.portal = ec.portalKey(ec.counterpart(it, userID))
 		}
+		if it.IsMine(userID) && ec.linkOwnItem(ctx, it, info.root) {
+			// Written in Matrix and already in its room: only its id was missing.
+			if p, ok := ec.known(ctx, id); ok {
+				info = p
+			}
+			seen[id] = info
+			delete(ec.tries, id)
+			return
+		}
 		seen[id] = info
 		if n := ec.tries[id]; n > maxTries && n&(n-1) != 0 {
 			// Past the cap it is tried again only in polls 16, 32, 64… so a lasting refusal costs little and
@@ -394,7 +420,7 @@ func (ec *EduPageClient) queueMessage(it *edupage.Item, info *threadInfo, school
 					return nil, errRootMissing // the next poll queues it again
 				}
 			}
-			return ec.convertMessage(it, info.root, school), nil
+			return ec.convertMessage(it, info.root, school, userID), nil
 		},
 	})
 }
@@ -413,12 +439,23 @@ func schoolNotice(it *edupage.Item) bool {
 }
 
 func (ec *EduPageClient) optional(it *edupage.Item) bool {
+	if ec.Main.weft() {
+		return (it.Type == "pipnutie" && ec.wft.prefs["arrivals"]) || (it.Type == "strava_vydaj" && ec.wft.prefs["meals"])
+	}
 	return (it.Type == "pipnutie" && ec.Main.Config.Arrivals) || (it.Type == "strava_vydaj" && ec.Main.Config.Meals)
 }
 
 func (ec *EduPageClient) needsMaterial(it *edupage.Item) bool {
 	return it.HomeworkSuperID() != "" && it.Homework != nil && !it.IsRemoved() &&
 		time.Since(it.Time()) < materialDays*24*time.Hour
+}
+
+// onSchoolSite: the address is on the school's own pages.
+func (ec *EduPageClient) onSchoolSite(src string) bool {
+	ec.mu.Lock()
+	c := ec.edu
+	ec.mu.Unlock()
+	return c == nil || c.SameSite(c.Resolve(src))
 }
 
 // readMaterials reads the cards of recent homework not read yet; a failure is tried again next poll.
@@ -444,8 +481,27 @@ func (ec *EduPageClient) readMaterials(ctx context.Context, items []edupage.Item
 			continue
 		}
 		meta := &MaterialMeta{Text: mat.Text}
+		copied := true
 		for _, f := range mat.Files {
-			meta.Files = append(meta.Files, FileMeta(f))
+			fm := FileMeta{Name: f.Name, Src: f.Src}
+			if ec.Main.weft() {
+				// Weft lists a notice's files in it: copied now, once. One EduPage would not give is tried again
+				// next poll; one too large or off the school's pages stays out.
+				c, err := ec.copyFile(ctx, f.Src, f.Name)
+				switch {
+				case err == nil:
+					fm.Copy = c
+				case errors.Is(err, edupage.ErrTooLarge), !ec.onSchoolSite(f.Src):
+					continue
+				default:
+					zerolog.Ctx(ctx).Warn().Err(err).Str("file", f.Name).Msg("Failed to copy a homework file")
+					copied = false
+				}
+			}
+			meta.Files = append(meta.Files, fm)
+		}
+		if !copied {
+			continue
 		}
 		m.setMaterial(it.HomeworkSuperID(), meta)
 	}

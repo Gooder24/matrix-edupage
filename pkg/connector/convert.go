@@ -90,28 +90,37 @@ func (ec *EduPageClient) actions(it *edupage.Item, school string) []map[string]s
 	return []map[string]string{{"label": strings.TrimSpace(name), "url": full}}
 }
 
-func (ec *EduPageClient) convertMessage(it *edupage.Item, root int64, school string) *bridgev2.ConvertedMessage {
+func (ec *EduPageClient) convertMessage(it *edupage.Item, root int64, school, userID string) *bridgev2.ConvertedMessage {
 	id := it.ID.Int()
 	content := &event.MessageEventContent{MsgType: event.MsgText, Body: itemText(it, ec.base(school))}
 	extra := map[string]any{}
+	if ec.Main.weft() {
+		extra[keyMark] = id
+	}
 	if a := ec.actions(it, school); a != nil {
 		extra[keyActions] = a
 	}
+	meta := &MessageMetadata{Root: root}
 	cm := &bridgev2.ConvertedMessage{}
 	if root != id {
 		cm.ReplyTo = &networkid.MessageOptionalPartID{MessageID: makeMessageID(root)}
-	} else if it.UserName != "" {
-		extra[keyTo] = string(it.UserName)
+	} else {
+		if it.UserName != "" {
+			extra[keyTo] = string(it.UserName)
+		}
+		// Whom a reply in its thread may go to, also once EduPage no longer lists it.
+		meta.Owner, meta.Audience, meta.Own = string(it.Owner), edupage.ReplyAudience(it, userID), it.IsMine(userID)
 	}
 	cm.Parts = []*bridgev2.ConvertedMessagePart{{
-		Type: event.EventMessage, Content: content, Extra: extra,
-		DBMetadata: &MessageMetadata{Root: root},
+		Type: event.EventMessage, Content: content, Extra: extra, DBMetadata: meta,
 	}}
 	return cm
 }
 
 // notice is a school announcement ready to post: its text and files, and a hash of both.
 type notice struct {
+	id      int64
+	weft    bool // Weft's mode: the files as copies in one event (keyFiles), the item id as keyMark
 	kind    string
 	text    string
 	actions []map[string]string
@@ -185,7 +194,7 @@ func homeworkDue(it *edupage.Item) string {
 }
 
 func (ec *EduPageClient) buildNotice(it *edupage.Item, school string, material *MaterialMeta) *notice {
-	n := &notice{kind: string(it.Type), base: ec.base(school)}
+	n := &notice{id: it.ID.Int(), weft: ec.Main.weft(), kind: string(it.Type), base: ec.base(school)}
 	if it.Type == "confirmation" {
 		n.text = "Potvrdené prečítanie: " + it.DataString("receipt")
 	} else {
@@ -214,7 +223,12 @@ func (ec *EduPageClient) buildNotice(it *edupage.Item, school string, material *
 	if material != nil {
 		n.files = material.Files
 	}
-	raw, _ := json.Marshal([]any{n.kind, n.text, n.actions, n.signIn, n.files})
+	// The files by name and place only: their copies in Matrix do not change the notice.
+	files := make([]FileMeta, len(n.files))
+	for i, f := range n.files {
+		files[i] = FileMeta{Name: f.Name, Src: f.Src}
+	}
+	raw, _ := json.Marshal([]any{n.kind, n.text, n.actions, n.signIn, files})
 	sum := sha256.Sum256(raw)
 	n.sig = hex.EncodeToString(sum[:])
 	return n
@@ -247,6 +261,18 @@ func noticeUpToDate(parts []*database.Message, sig string) bool {
 
 func (n *notice) content() (*event.MessageEventContent, map[string]any) {
 	extra := map[string]any{keyKind: n.kind}
+	if n.weft {
+		extra[keyMark] = n.id
+		var copies []*MatrixFile
+		for _, f := range n.files {
+			if f.Copy != nil {
+				copies = append(copies, f.Copy)
+			}
+		}
+		if len(copies) > 0 {
+			extra[keyFiles] = copies
+		}
+	}
 	if n.actions != nil {
 		extra[keyActions] = n.actions
 	}
@@ -266,6 +292,9 @@ func (ec *EduPageClient) convertNotice(ctx context.Context, intent bridgev2.Matr
 		cm.ReplyTo = &networkid.MessageOptionalPartID{MessageID: makeMessageID(replyTo)}
 	}
 	for i, f := range n.files {
+		if n.weft {
+			break // Weft's mode lists the files in the notice itself
+		}
 		part, failed := ec.homeworkFile(ctx, intent, f, n.base)
 		part.ID = networkid.PartID(fmt.Sprintf("file-%d", i))
 		part.DBMetadata = &MessageMetadata{Failed: failed}

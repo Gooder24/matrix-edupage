@@ -124,7 +124,7 @@ func TestSendMessageOptions(t *testing.T) {
 	c := New(srv.URL+"/{school}", time.Second)
 	c.School = "s"
 	for _, opts := range []*Options{nil, {Important: true, Replies: "author"}, {Replies: "none"}, {}} {
-		if id, err := c.SendMessage(context.Background(), "StudTrieda7;Rodic601", "hi", nil, opts); err != nil || id != 42 {
+		if id, err := c.SendMessage(context.Background(), "StudTrieda7;Rodic601", "hi", nil, opts, Check{}); err != nil || id != 42 {
 			t.Fatalf("%d %v", id, err)
 		}
 	}

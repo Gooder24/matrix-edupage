@@ -38,6 +38,12 @@ func (ec *EduPageConnector) Start(ctx context.Context) error {
 	if ec.Config.MaxFileSize <= 0 {
 		ec.Config.MaxFileSize = 25 << 20
 	}
+	if err := ec.makeTables(ctx); err != nil {
+		return err
+	}
+	if ec.weft() {
+		ec.weftEndpoints()
+	}
 	return nil
 }
 
