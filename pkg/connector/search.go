@@ -76,7 +76,7 @@ func (ec *EduPageClient) SearchUsers(_ context.Context, query string) ([]*bridge
 }
 
 // ResolveIdentifier takes recipients of a new message from the contact list, one (ucitel12, StudTrieda7,
-// Student5 with the parents) or several joined by ";", or a person whose messages the bridge has seen.
+// edupage:Student5 with the parents) or several joined by ";", or a person whose messages the bridge has seen.
 func (ec *EduPageClient) ResolveIdentifier(ctx context.Context, identifier string, createChat bool) (*bridgev2.ResolveIdentifierResponse, error) {
 	identifier = strings.TrimSpace(identifier)
 	list, err := ec.recipients(ctx)
@@ -85,7 +85,8 @@ func (ec *EduPageClient) ResolveIdentifier(ctx context.Context, identifier strin
 	}
 	if lower, _, err := pick(list, strings.Split(identifier, ";"), false); err == nil {
 		resp := ec.contact("", komuName(list, lower))
-		if len(lower) == 1 {
+		// One recipient's ID is one create_group takes back as the same: a pupil with the parents has none.
+		if len(lower) == 1 && asked(lower[0]) == lower[0] {
 			resp.UserID = networkid.UserID(lower[0])
 		}
 		if createChat {

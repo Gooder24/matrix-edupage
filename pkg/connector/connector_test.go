@@ -75,6 +75,9 @@ func TestKomu(t *testing.T) {
 		strings.Join(edu, ";") != "Student502;StudTrieda7" {
 		t.Errorf("edupage ids %v %v %v", lower, edu, err)
 	}
+	if asked("student502") == "student502" || asked("trieda7") != "trieda7" || asked("edupage:Student502") != "student502" {
+		t.Error("asked")
+	}
 	// A room keeps the lower-case ids as they are.
 	if _, edu, err := pick(list, []string{"student502"}, true); err != nil || edu[0] != "Student502" {
 		t.Errorf("a room's ids %v %v", edu, err)

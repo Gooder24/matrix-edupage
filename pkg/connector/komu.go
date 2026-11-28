@@ -184,7 +184,7 @@ func (ec *EduPageClient) komuChat(ctx context.Context, ids []string, name string
 }
 
 // CreateGroup is "New message" to classes, groups and people: participants are recipient ids from the
-// contact list (or EduPage's own, like StudTrieda7 or Student12 with the parents).
+// contact list (or EduPage's own after "edupage:", like edupage:Student12 with the parents).
 func (ec *EduPageClient) CreateGroup(ctx context.Context, params *bridgev2.GroupCreateParams) (*bridgev2.CreateChatResponse, error) {
 	if params.Type != groupType {
 		return nil, bridgev2.RespError(mautrix.MUnrecognized.WithMessage("Unrecognized group type %s", params.Type))

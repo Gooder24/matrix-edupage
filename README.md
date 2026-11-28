@@ -40,8 +40,9 @@ counterpart.
   person's chat starts with `create_dm`. A new message to several of them, or to a class or group, is
   `create_group` of type `message` with the contact ids as participants (`studtrieda7` a class,
   `studplan12` a group, `studentonly5` or the pupil's ghost `student5` a pupil alone, `ucitel3` a
-  teacher, `rodic9` a parent, `ucitel*` and `studentonly*` everyone). The parents come only with a
-  contact's second identifier, EduPage's own id after `edupage:` (`edupage:Trieda7`, `edupage:Student5`). `resolve_identifier` and `create_dm` take the same ids, several joined by `;`.
+  teacher, `rodic9` a parent, `ucitel*` and `studentonly*` everyone). The parents come with a contact's
+  second identifier, EduPage's own id after `edupage:` (`edupage:Trieda7`, `edupage:Student5`); a
+  pupil's parents only so, as `student5` is the pupil's ghost. `resolve_identifier` and `create_dm` take the same ids, several joined by `;`.
   One person gets their own chat (a pupil one chat, whether written to alone or as their messages come);
   a class, a group, several recipients or a pupil with the parents get a room whose every message starts
   a new EduPage message to all of them, checked against what the signed-in account may write to, as the
