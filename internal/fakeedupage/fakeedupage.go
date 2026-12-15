@@ -480,6 +480,26 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		s.add(map[string]any{"typ": "sprava", "vlastnik": Me, "vlastnik_meno": "Alex Pupil", "reakcia_na": strconv.Itoa(id),
 			"pomocny_zaznam": "1", "text": form.Get("text"), "cas_pridania": stamp(time.Now())})
 		s.rpcAnswer(w, map[string]any{"changes": []any{map[string]any{"timelineid": strconv.Itoa(id)}}})
+	case path == "/timeline/" && q.Get("akcia") == "createConfirmation":
+		// As edupage.org: the confirmation is an item of its own, and the message keeps it in myConfirmations.
+		s.log = append(s.log, Entry{Path: "createConfirmation", Form: form})
+		id, now := form.Get("groupid"), stamp(time.Now())
+		for _, it := range s.items {
+			if it["timelineid"] == id {
+				data, _ := it["data"].(map[string]any)
+				if text, ok := it["data"].(string); ok {
+					_ = json.Unmarshal([]byte(text), &data)
+				}
+				if data == nil {
+					data = map[string]any{}
+				}
+				data["myConfirmations"] = map[string]any{form.Get("confirmType"): now}
+				it["data"] = data
+			}
+		}
+		s.add(map[string]any{"typ": "confirmation", "vlastnik": Me, "vlastnik_meno": "Alex Pupil", "user": Me, "reakcia_na": id, "ineid": id,
+			"cas_pridania": now, "data": map[string]any{"receipt": now, "myConfirmations": map[string]any{"receipt": now}}})
+		s.json(w, map[string]any{"status": "ok", "data": map[string]any{}})
 	case path == "/elearning/" && q.Get("akcia") == "getETestData":
 		_ = r.ParseForm()
 		s.log = append(s.log, Entry{Path: "getETestData", Form: r.PostForm})

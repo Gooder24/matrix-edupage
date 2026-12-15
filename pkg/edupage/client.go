@@ -324,6 +324,26 @@ func (c *Client) SendReply(ctx context.Context, root int64, recipient, text stri
 	return c.sentID(ctx, data, text, root, chk)
 }
 
+// ConfirmRead confirms reading the important message (one that asks for a read receipt) with this id, the
+// call edupage.org makes by itself when its viewer opens such a message for someone else than its author.
+func (c *Client) ConfirmRead(ctx context.Context, id int64) error {
+	form := url.Values{"groupid": {fmt.Sprint(id)}, "confirmType": {"receipt"}, "val": {""}}
+	_, data, err := c.postForm(ctx, c.Base()+"/timeline/?&akcia=createConfirmation", form.Encode())
+	if err != nil {
+		return err
+	}
+	var answer struct {
+		Status string `json:"status"`
+	}
+	if json.Unmarshal(data, &answer) != nil {
+		return ErrSessionExpired // the login page
+	}
+	if answer.Status != "ok" {
+		return fmt.Errorf("edupage did not take the read confirmation of %d: %q", id, answer.Status)
+	}
+	return nil
+}
+
 // ErrFileRefused: EduPage would not take a file (its type or size).
 var ErrFileRefused = errors.New("edupage did not take the file")
 

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"reflect"
 	"sort"
 	"strings"
 	"sync"
@@ -365,6 +366,118 @@ func TestWeft(t *testing.T) {
 		}
 		if n := count(c.roomEvents(room), isBody("Late one")); n != 1 {
 			t.Errorf("Late one is in the room %d times", n)
+		}
+	})
+
+	t.Run("reading confirmed like edupage.org", func(t *testing.T) {
+		important := func(owner, text string, data map[string]any) (int, map[string]any) {
+			if data["receipt"] == nil {
+				data["receipt"] = "1"
+			}
+			id := fake.Add(map[string]any{"typ": "sprava", "vlastnik": owner, "vlastnik_meno": "Someone", "user": fakeedupage.Me, "text": text, "data": data})
+			var evt map[string]any
+			if !until(wait, func() bool { evt = c.find(room, isBody(text)); return evt != nil }) {
+				t.Fatalf("%q never came", text)
+			}
+			return id, evt
+		}
+		seen := map[string]any{"_all": 0}
+		putSeen := func() {
+			if err := c.call("PUT", "/_matrix/client/v3/user/"+url.PathEscape(c.userID)+"/account_data/sk.karchi.edupage.seen", seen, nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		handled := func(evts ...map[string]any) func() bool {
+			return func() bool {
+				kept := e.kv("read.seen")
+				for _, evt := range evts {
+					if _, ok := kept[evt["event_id"].(string)]; !ok {
+						return false
+					}
+				}
+				return true
+			}
+		}
+		confirms := func() map[string]int {
+			out := map[string]int{}
+			for _, w := range fake.Writes("createConfirmation") {
+				out[w.Form.Get("groupid")+" "+w.Form.Get("confirmType")]++
+			}
+			return out
+		}
+		polls := func(n int) {
+			at := len(fake.Dates())
+			until(wait, func() bool { return len(fake.Dates()) >= at+2*n }) // a poll reads two tabs
+		}
+
+		// Opened before the bridge first read what Weft saw: never confirmed after the fact.
+		oldID, old := important(fakeedupage.Bea, "Opened long ago", map[string]any{})
+		seen[old["event_id"].(string)] = 1
+		putSeen()
+		if !until(wait, handled(old)) {
+			t.Fatal("the first read of the seen map was not kept")
+		}
+		readID, read := important(fakeedupage.Bea, "Read this please", map[string]any{})
+		_, unopened := important(fakeedupage.Cyril, "Nobody opened this", map[string]any{})
+		_, already := important(fakeedupage.Bea, "Confirmed on edupage.org", map[string]any{"myConfirmations": map[string]any{"receipt": "2026-12-01 10:00:00"}})
+		_, own := important(fakeedupage.Me, "My own important one", map[string]any{})
+		_, plain := important(fakeedupage.Cyril, "Just a message", map[string]any{"receipt": "0"})
+		for _, evt := range []map[string]any{read, already, own, plain} {
+			seen[evt["event_id"].(string)] = 2
+		}
+		putSeen()
+		if !until(wait, handled(read, already, own, plain)) {
+			t.Fatal("the opened threads were never handled")
+		}
+		want := map[string]int{fmt.Sprint(readID) + " receipt": 1}
+		if got := confirms(); !reflect.DeepEqual(got, want) {
+			t.Errorf("confirmations %v, want %v", got, want)
+		}
+		if w := fake.Writes("createConfirmation"); len(w) > 0 && w[0].Form.Get("val") != "" {
+			t.Errorf("val %q", w[0].Form.Get("val"))
+		}
+		_ = unopened
+
+		// Opening it again, or seeing a new reply, confirms nothing twice; opening the old one again confirms it.
+		seen[read["event_id"].(string)] = 3
+		seen[old["event_id"].(string)] = 3
+		putSeen()
+		polls(2)
+		want[fmt.Sprint(oldID)+" receipt"] = 1
+		if got := confirms(); !reflect.DeepEqual(got, want) {
+			t.Errorf("after opening again: %v, want %v", got, want)
+		}
+
+		// The user's own confirmations (edupage.org's after the bridge's call, or one made there) are no news.
+		if n := count(c.roomEvents(room), func(evt map[string]any) bool {
+			return strings.HasPrefix(str(evt, "content", "body"), "Potvrdené prečítanie") && str(evt, "content", "m.relates_to", "m.in_reply_to", "event_id") == read["event_id"]
+		}); n != 0 {
+			t.Errorf("the user's own confirmation came %d times", n)
+		}
+
+		// Someone else's confirmation stays; one bridged before that turns out to be the user's own is taken back.
+		theirs := fake.Add(map[string]any{"typ": "confirmation", "vlastnik": fakeedupage.Bea, "vlastnik_meno": "Bea Teacher", "reakcia_na": fmt.Sprint(fake.Root),
+			"data": map[string]any{"receipt": "Bea read it"}})
+		var notice map[string]any
+		if !until(wait, func() bool {
+			notice = c.find(room, isNotice("Potvrdené prečítanie: Bea read it"))
+			return notice != nil
+		}) {
+			t.Fatal("someone else's confirmation never came")
+		}
+		polls(1)
+		if c.find(room, func(evt map[string]any) bool {
+			return evt["type"] == "m.room.redaction" && (evt["redacts"] == notice["event_id"] || str(evt, "content", "redacts") == notice["event_id"])
+		}) != nil {
+			t.Fatal("someone else's confirmation was taken back")
+		}
+		fake.Update(theirs, map[string]any{"vlastnik": fakeedupage.Me, "vlastnik_meno": "Alex Pupil"})
+		if !until(wait, func() bool {
+			return c.find(room, func(evt map[string]any) bool {
+				return evt["type"] == "m.room.redaction" && (evt["redacts"] == notice["event_id"] || str(evt, "content", "redacts") == notice["event_id"])
+			}) != nil
+		}) {
+			t.Error("the user's own confirmation bridged before was not taken back")
 		}
 	})
 

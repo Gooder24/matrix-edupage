@@ -137,6 +137,7 @@ func (ec *EduPageClient) poll(ctx context.Context) error {
 	}
 	if err == nil {
 		ec.settlePending(ctx, readAt)
+		ec.dropOwnConfirmations(ctx, ec.userID())
 		if ec.Main.weft() {
 			ec.weftAfterPoll(ctx, edu, items)
 		}
@@ -546,6 +547,9 @@ func (ec *EduPageClient) queueNotices(ctx context.Context, items []edupage.Item,
 		n := ec.buildNotice(it, school, material)
 		portal := ec.portalKey(schoolPortal)
 		var replyTo int64
+		if it.Type == "confirmation" && it.IsMine(userID) {
+			continue // the user's own reading (dropOwnConfirmations takes back the ones bridged before)
+		}
 		if it.Type == "confirmation" {
 			parent := it.ReplyTo.Int()
 			if parent == 0 {

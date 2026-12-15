@@ -273,6 +273,7 @@ func (ec *EduPageClient) weftAfterPoll(ctx context.Context, edu *edupage.Client,
 		ec.wft.gradesAt = time.Now()
 		ec.syncGrades(ctx, edu)
 	}
+	ec.confirmReads(ctx, edu)
 	if n, err := ec.syncTests(ctx, edu); err != nil {
 		log.Warn().Err(err).Msg("Failed to bring the calendar Testy up to date")
 	} else if n > 0 {

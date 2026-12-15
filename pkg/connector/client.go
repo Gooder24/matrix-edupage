@@ -59,6 +59,8 @@ type EduPageClient struct {
 	// linkMu: a send that saves its message and a poll that finds it on EduPage take turns.
 	linkMu sync.Mutex
 	wft    weftState
+	// readFails: failed read confirmations by the thread's first event (confirmReads); only the poll goroutine.
+	readFails map[string]int
 }
 
 var (

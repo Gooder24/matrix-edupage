@@ -372,6 +372,17 @@ func (e *env) sql(stmt string) {
 	}
 }
 
+// kv is a value the bridge keeps in edupage_kv, decoded (nil when there is none).
+func (e *env) kv(key string) map[string]any {
+	out, err := exec.Command("sqlite3", "-cmd", ".timeout 5000", e.db, "SELECT value FROM edupage_kv WHERE key='"+key+"'").Output()
+	if err != nil {
+		e.t.Fatalf("read the bridge's database: %v", err)
+	}
+	var v map[string]any
+	_ = json.Unmarshal(out, &v)
+	return v
+}
+
 // pending is how far back the login's next poll reads, as saved in the bridge's database (zero: the usual days).
 func (e *env) pending() time.Time {
 	out, err := exec.Command("sqlite3", "-cmd", ".timeout 5000", e.db, "SELECT metadata FROM user_login").Output()
