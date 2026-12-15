@@ -2,8 +2,9 @@ package connector
 
 // Reading: EduPage asks for a read confirmation on an important message, and edupage.org sends it by itself
 // once its viewer opens such a message. Weft's mode does the same when the user opens the message's thread in
-// Weft, which keeps what was opened in the account data sk.karchi.edupage.seen. The user's own confirmations
-// are no news to them: they never come into Matrix, in either mode.
+// Weft, which keeps the threads really opened there (not those only marked read) in the account data
+// sk.karchi.edupage.opened. The user's own confirmations are no news to them: they never come into Matrix, in
+// either mode.
 
 import (
 	"context"
@@ -18,70 +19,53 @@ import (
 )
 
 const (
-	typeSeen   = "sk.karchi.edupage.seen" // Weft: {thread's first message's event: ms seen up to, _all: baseline}
-	kvSeen     = "read.seen"              // the seen map as last handled here
-	readTries  = 3                        // confirmations tried per opening before it is left to edupage.org
-	seenAllKey = "_all"
+	typeOpened = "sk.karchi.edupage.opened" // Weft: {thread's first message's event: ms when first opened}
+	kvOpened   = "read.opened"              // the opened threads already handled here
+	readTries  = 3                          // confirmations tried per thread before it is left to edupage.org
 )
 
-// confirmReads confirms on EduPage each important message whose thread the user opened in Weft since the last
-// poll. What was opened before the bridge first read the map stays as it is: nothing is confirmed after the fact.
+// confirmReads confirms on EduPage each important message whose thread the user opened in Weft, once.
 func (ec *EduPageClient) confirmReads(ctx context.Context, edu *edupage.Client) {
-	seen := ec.account(ctx, typeSeen)
-	if seen == nil {
+	opened := ec.account(ctx, typeOpened)
+	if opened == nil {
 		return
 	}
 	log := ec.UserLogin.Log
-	var done map[string]float64
-	first := !ec.kv(ctx, kvSeen, &done)
-	next := make(map[string]float64, len(seen))
+	done := map[string]bool{}
+	ec.kv(ctx, kvOpened, &done)
 	var mine map[int64]bool // messages the user confirmed already, by their own confirmation items
 	userID := ec.userID()
 	changed := false
-	for key, raw := range seen {
-		at, ok := raw.(float64)
-		if !ok || key == seenAllKey {
-			continue
-		}
-		prev, had := done[key]
-		if first || (had && at <= prev) {
-			next[key] = max(at, prev)
+	for key := range opened {
+		if done[key] {
 			continue
 		}
 		changed = true
 		it := ec.seenItem(ctx, key)
-		if it == nil || !needsConfirmation(it, userID) {
-			next[key] = at
-			continue
-		}
-		if mine == nil {
-			mine = ec.ownConfirmations(ctx, userID)
-		}
-		msgID := it.ID.Int()
-		if mine[msgID] {
-			next[key] = at
-			continue
-		}
-		if err := edu.ConfirmRead(ctx, msgID); err != nil {
-			if ec.readFails == nil {
-				ec.readFails = map[string]int{}
+		if it != nil && needsConfirmation(it, userID) {
+			if mine == nil {
+				mine = ec.ownConfirmations(ctx, userID)
 			}
-			ec.readFails[key]++
-			log.Warn().Err(err).Int64("item", msgID).Int("tries", ec.readFails[key]).Msg("Failed to confirm reading on EduPage")
-			if ec.readFails[key] < readTries {
-				if had {
-					next[key] = prev // tried again on the next poll
+			if msgID := it.ID.Int(); !mine[msgID] {
+				if err := edu.ConfirmRead(ctx, msgID); err != nil {
+					if ec.readFails == nil {
+						ec.readFails = map[string]int{}
+					}
+					ec.readFails[key]++
+					log.Warn().Err(err).Int64("item", msgID).Int("tries", ec.readFails[key]).Msg("Failed to confirm reading on EduPage")
+					if ec.readFails[key] < readTries {
+						continue // tried again on the next poll
+					}
+				} else {
+					log.Info().Int64("item", msgID).Msg("Confirmed reading on EduPage")
 				}
-				continue
 			}
-		} else {
-			log.Info().Int64("item", msgID).Msg("Confirmed reading on EduPage")
 		}
 		delete(ec.readFails, key)
-		next[key] = at
+		done[key] = true
 	}
-	if first || changed || len(next) != len(done) {
-		if err := ec.setKV(ctx, kvSeen, next); err != nil {
+	if changed {
+		if err := ec.setKV(ctx, kvOpened, done); err != nil {
 			log.Warn().Err(err).Msg("Failed to keep the confirmed reads")
 		}
 	}

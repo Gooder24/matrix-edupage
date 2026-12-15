@@ -381,17 +381,18 @@ func TestWeft(t *testing.T) {
 			}
 			return id, evt
 		}
-		seen := map[string]any{"_all": 0}
-		putSeen := func() {
-			if err := c.call("PUT", "/_matrix/client/v3/user/"+url.PathEscape(c.userID)+"/account_data/sk.karchi.edupage.seen", seen, nil); err != nil {
+		// Weft keeps the threads really opened (sk.karchi.edupage.opened); one only marked read is in .seen alone.
+		opened := map[string]any{}
+		putAccount := func(typ string, content map[string]any) {
+			if err := c.call("PUT", "/_matrix/client/v3/user/"+url.PathEscape(c.userID)+"/account_data/"+typ, content, nil); err != nil {
 				t.Fatal(err)
 			}
 		}
 		handled := func(evts ...map[string]any) func() bool {
 			return func() bool {
-				kept := e.kv("read.seen")
+				kept := e.kv("read.opened")
 				for _, evt := range evts {
-					if _, ok := kept[evt["event_id"].(string)]; !ok {
+					if kept[evt["event_id"].(string)] != true {
 						return false
 					}
 				}
@@ -410,22 +411,16 @@ func TestWeft(t *testing.T) {
 			until(wait, func() bool { return len(fake.Dates()) >= at+2*n }) // a poll reads two tabs
 		}
 
-		// Opened before the bridge first read what Weft saw: never confirmed after the fact.
-		oldID, old := important(fakeedupage.Bea, "Opened long ago", map[string]any{})
-		seen[old["event_id"].(string)] = 1
-		putSeen()
-		if !until(wait, handled(old)) {
-			t.Fatal("the first read of the seen map was not kept")
-		}
 		readID, read := important(fakeedupage.Bea, "Read this please", map[string]any{})
-		_, unopened := important(fakeedupage.Cyril, "Nobody opened this", map[string]any{})
+		_, marked := important(fakeedupage.Cyril, "Only marked read", map[string]any{})
 		_, already := important(fakeedupage.Bea, "Confirmed on edupage.org", map[string]any{"myConfirmations": map[string]any{"receipt": "2026-12-01 10:00:00"}})
 		_, own := important(fakeedupage.Me, "My own important one", map[string]any{})
 		_, plain := important(fakeedupage.Cyril, "Just a message", map[string]any{"receipt": "0"})
+		putAccount("sk.karchi.edupage.seen", map[string]any{"_all": 0, marked["event_id"].(string): 2, read["event_id"].(string): 2})
 		for _, evt := range []map[string]any{read, already, own, plain} {
-			seen[evt["event_id"].(string)] = 2
+			opened[evt["event_id"].(string)] = 2
 		}
-		putSeen()
+		putAccount("sk.karchi.edupage.opened", opened)
 		if !until(wait, handled(read, already, own, plain)) {
 			t.Fatal("the opened threads were never handled")
 		}
@@ -436,16 +431,21 @@ func TestWeft(t *testing.T) {
 		if w := fake.Writes("createConfirmation"); len(w) > 0 && w[0].Form.Get("val") != "" {
 			t.Errorf("val %q", w[0].Form.Get("val"))
 		}
-		_ = unopened
 
-		// Opening it again, or seeing a new reply, confirms nothing twice; opening the old one again confirms it.
-		seen[read["event_id"].(string)] = 3
-		seen[old["event_id"].(string)] = 3
-		putSeen()
-		polls(2)
-		want[fmt.Sprint(oldID)+" receipt"] = 1
+		// Later polls, a new reply's seen time or another opened thread confirm nothing twice; a thread opened later is
+		// confirmed then.
+		_, later := important(fakeedupage.Cyril, "Opened later", map[string]any{})
+		laterID := int(later["content"].(map[string]any)["sk.karchi.edupage"].(float64))
+		putAccount("sk.karchi.edupage.seen", map[string]any{"_all": 0, marked["event_id"].(string): 2, read["event_id"].(string): 3})
+		opened[later["event_id"].(string)] = 3
+		putAccount("sk.karchi.edupage.opened", opened)
+		if !until(wait, handled(later)) {
+			t.Fatal("the thread opened later was never handled")
+		}
+		polls(1)
+		want[fmt.Sprint(laterID)+" receipt"] = 1
 		if got := confirms(); !reflect.DeepEqual(got, want) {
-			t.Errorf("after opening again: %v, want %v", got, want)
+			t.Errorf("after more openings: %v, want %v", got, want)
 		}
 
 		// The user's own confirmations (edupage.org's after the bridge's call, or one made there) are no news.
