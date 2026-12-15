@@ -7,9 +7,11 @@ package connector
 
 import (
 	"context"
+	"errors"
 
-	"maunium.net/go/mautrix/bridgev2"
-	"maunium.net/go/mautrix/bridgev2/simplevent"
+	"maunium.net/go/mautrix"
+	"maunium.net/go/mautrix/bridgev2/networkid"
+	"maunium.net/go/mautrix/event"
 	"maunium.net/go/mautrix/id"
 
 	"github.com/Gooder24/matrix-edupage/pkg/edupage"
@@ -127,7 +129,7 @@ func confirmedOf(it *edupage.Item) int64 {
 }
 
 // dropOwnConfirmations takes the user's own confirmations that came into Matrix before they stopped coming out of
-// it again; nothing goes to EduPage.
+// it again; nothing goes to EduPage. The bridge bot redacts them: Weft's Python bridge posted them as the user.
 func (ec *EduPageClient) dropOwnConfirmations(ctx context.Context, userID string) {
 	items, err := ec.rawItems(ctx, "confirmation")
 	if err != nil {
@@ -139,17 +141,30 @@ func (ec *EduPageClient) dropOwnConfirmations(ctx context.Context, userID string
 			continue
 		}
 		msgID := makeMessageID(it.ID.Int())
+		if ec.dropTried[msgID] {
+			continue // refused before: not asked again on every poll
+		}
 		parts, err := ec.Main.Bridge.DB.Message.GetAllPartsByID(ctx, ec.UserLogin.ID, msgID)
 		if err != nil || len(parts) == 0 {
 			continue
 		}
-		sender := ec.sender(userID, "")
-		if ec.Main.weft() {
-			sender = ec.sender(schoolGhost, "") // who posted it in Weft's mode
+		portal, err := ec.Main.Bridge.GetExistingPortalByKey(ctx, parts[0].Room)
+		if err != nil || portal == nil || portal.MXID == "" {
+			continue
 		}
-		ec.UserLogin.QueueRemoteEvent(&simplevent.MessageRemove{
-			EventMeta:     simplevent.EventMeta{Type: bridgev2.RemoteEventMessageRemove, PortalKey: parts[0].Room, Sender: sender},
-			TargetMessage: msgID,
-		})
+		for _, part := range parts {
+			_, err = ec.Main.Bridge.Bot.SendMessage(ctx, portal.MXID, event.EventRedaction,
+				&event.Content{Parsed: &event.RedactionEventContent{Redacts: part.MXID}}, nil)
+			if err == nil || errors.Is(err, mautrix.MNotFound) {
+				err = ec.Main.Bridge.DB.Message.Delete(ctx, part.RowID)
+			}
+			if err != nil {
+				if ec.dropTried == nil {
+					ec.dropTried = map[networkid.MessageID]bool{}
+				}
+				ec.dropTried[msgID] = true
+				ec.UserLogin.Log.Warn().Err(err).Str("item", string(msgID)).Msg("Failed to take back the user's own read confirmation")
+			}
+		}
 	}
 }

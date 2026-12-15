@@ -61,6 +61,8 @@ type EduPageClient struct {
 	wft    weftState
 	// readFails: failed read confirmations by the thread's first event (confirmReads); only the poll goroutine.
 	readFails map[string]int
+	// dropTried: the user's own confirmations Matrix refused to take back (dropOwnConfirmations); only the poll goroutine.
+	dropTried map[networkid.MessageID]bool
 }
 
 var (

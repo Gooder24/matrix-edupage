@@ -479,6 +479,21 @@ func TestWeft(t *testing.T) {
 		}) {
 			t.Error("the user's own confirmation bridged before was not taken back")
 		}
+
+		// Weft's Python bridge posted the user's own confirmations as the user: those go too.
+		ownOld := fake.Add(map[string]any{"typ": "confirmation", "vlastnik": fakeedupage.Me, "vlastnik_meno": "Alex Pupil", "reakcia_na": fmt.Sprint(fake.Root),
+			"data": map[string]any{"receipt": "2026-10-26 09:00:46"}})
+		posted := c.send(room, "m.room.message", map[string]any{"msgtype": "m.notice", "body": "Potvrdené prečítanie: 2026-10-26 09:00:46"})
+		polls(1) // its item is kept first, unbridged, as it would have been before the import
+		e.sql(fmt.Sprintf(`INSERT INTO message (bridge_id, id, part_id, mxid, room_id, room_receiver, sender_id, sender_mxid, timestamp, edit_count, metadata)
+			SELECT bridge_id, '%d', '', '%s', room_id, room_receiver, sender_id, sender_mxid, timestamp, 0, '{}' FROM message WHERE id='%d' AND part_id=''`, ownOld, posted, fake.Grade))
+		if !until(wait, func() bool {
+			return c.find(room, func(evt map[string]any) bool {
+				return evt["type"] == "m.room.redaction" && (evt["redacts"] == posted || str(evt, "content", "redacts") == posted)
+			}) != nil
+		}) {
+			t.Error("an own confirmation the Python bridge posted as the user was not taken back")
+		}
 	})
 
 	t.Run("edited notice keeps its keys", func(t *testing.T) {
