@@ -132,10 +132,11 @@ func pointsScale(scale map[string]any) []ScaleStep {
 	return list
 }
 
-// pointsMark is the mark a points grade converts to by the scale.
+// pointsMark is the mark a points grade converts to by the scale. 1e-9: 11 of 20 points is 55.00000000000001 %
+// in floating point, and EduPage's "do 55 %" takes it in (Weft's scaleMark compares the same way).
 func pointsMark(percent float64, scale []ScaleStep) string {
 	for _, s := range scale {
-		if percent <= s.UpTo {
+		if percent <= s.UpTo+1e-9 {
 			return s.Mark
 		}
 	}

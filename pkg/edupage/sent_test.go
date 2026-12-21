@@ -141,6 +141,9 @@ func TestGradeBook(t *testing.T) {
 		len(g.Scale) != 2 || g.Scale[0] != (ScaleStep{50, "4"}) || g.Scale[1] != (ScaleStep{100, "1"}) {
 		t.Errorf("points grade: %+v", g)
 	}
+	if m := pointsMark(11.0/20*100, []ScaleStep{{40, "5"}, {55, "4"}, {100, "1"}}); m != "4" {
+		t.Errorf("exactly 55 %% is in the step up to 55 %%: %q", m)
+	}
 	if book.Grades[1].Scale != nil {
 		t.Errorf("a mark has no scale: %+v", book.Grades[1].Scale)
 	}
