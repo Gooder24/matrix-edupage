@@ -137,8 +137,12 @@ func TestGradeBook(t *testing.T) {
 		book.Grades[1].Teacher != "Bea T" || book.Grades[1].Others != "2,1" {
 		t.Errorf("grades: %+v", book.Grades)
 	}
-	if g := book.Grades[0]; g.Percent != 75 || g.Max != 20 || g.Mark == nil || *g.Mark != "1" || g.Weight != 1 || g.Others != "" {
+	if g := book.Grades[0]; g.Percent != 75 || g.Max != 20 || g.Mark == nil || *g.Mark != "1" || g.Weight != 1 || g.Others != "" ||
+		len(g.Scale) != 2 || g.Scale[0] != (ScaleStep{50, "4"}) || g.Scale[1] != (ScaleStep{100, "1"}) {
 		t.Errorf("points grade: %+v", g)
+	}
+	if book.Grades[1].Scale != nil {
+		t.Errorf("a mark has no scale: %+v", book.Grades[1].Scale)
 	}
 	if len(book.Subjects) != 1 || book.Subjects[0] != (Subject{ID: "7", Name: "Math", Short: "M", Teacher: "Bea T"}) {
 		t.Errorf("subjects: %+v", book.Subjects)

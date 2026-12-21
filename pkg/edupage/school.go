@@ -62,6 +62,14 @@ type Grade struct {
 	Max     float64 `json:"max,omitempty"`
 	Percent float64 `json:"percent,omitempty"`
 	Mark    *string `json:"mark,omitempty"`
+	// Scale is the event's own conversion of percent to marks, lowest first: a mark up to its UpTo percent.
+	Scale []ScaleStep `json:"scale,omitempty"`
+}
+
+// ScaleStep is one step of a points event's scale: up to UpTo percent (inclusive) gives Mark.
+type ScaleStep struct {
+	UpTo float64 `json:"upTo"`
+	Mark string  `json:"mark"`
 }
 
 // Subject is one subject of the grade book.
@@ -111,23 +119,24 @@ func pyFalsy(v any) bool {
 	return false
 }
 
-// pointsMark is the mark a points grade converts to, by the event's "do" (up to %) thresholds.
-func pointsMark(percent float64, scale map[string]any) string {
+// pointsScale reads an event's "vyhodnotenie": its "do" (up to %) thresholds, lowest first.
+func pointsScale(scale map[string]any) []ScaleStep {
 	steps, _ := scale["hodnoty"].([]any)
-	type step struct {
-		upTo float64
-		mark string
-	}
-	var list []step
+	var list []ScaleStep
 	for _, s := range steps {
 		m, _ := s.(map[string]any)
 		up, _ := num(m["do"])
-		list = append(list, step{up, text(m["znamka"])})
+		list = append(list, ScaleStep{up, text(m["znamka"])})
 	}
-	sort.SliceStable(list, func(i, j int) bool { return list[i].upTo < list[j].upTo })
-	for _, s := range list {
-		if percent <= s.upTo {
-			return s.mark
+	sort.SliceStable(list, func(i, j int) bool { return list[i].UpTo < list[j].UpTo })
+	return list
+}
+
+// pointsMark is the mark a points grade converts to by the scale.
+func pointsMark(percent float64, scale []ScaleStep) string {
+	for _, s := range scale {
+		if percent <= s.UpTo {
+			return s.Mark
 		}
 	}
 	return ""
@@ -196,9 +205,9 @@ func (c *Client) GradeBook(ctx context.Context) (*GradeBook, error) {
 		if top, ok := num(details["p_vaha_body"]); ok && top != 0 {
 			if v, err := strconv.ParseFloat(value, 64); err == nil && v >= 0 {
 				percent := v / top * 100
-				scale := obj(obj(details["moredata"])["vyhodnotenie"])
+				scale := pointsScale(obj(obj(details["moredata"])["vyhodnotenie"]))
 				mark := pointsMark(percent, scale)
-				entry.Max, entry.Percent, entry.Mark = top, round(percent, 1), &mark
+				entry.Max, entry.Percent, entry.Mark, entry.Scale = top, round(percent, 1), &mark, scale
 			}
 		}
 		book.Grades = append(book.Grades, entry)
