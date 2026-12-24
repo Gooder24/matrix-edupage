@@ -121,7 +121,8 @@ answers its thread, a file is its own media event, and "new message to a class" 
   Matrix when Weft shows it.
 - With double puppeting it keeps the user's account data: the grade book (`sk.karchi.edupage.grades`),
   teachers' colours (`.people`), which subjects and notices are the user's (`.facts`, read with `.rules`),
-  whom a thread's replies may go to (`.replies`); it reads `.prefs` for arrivals and meals.
+  whom a thread's replies may go to (`.replies`), which important messages the user confirmed reading, on EduPage
+  too (`.read`); it reads `.prefs` for arrivals and meals.
 - `calendar_url`: the upcoming tests go into Weft's calendar "Testy" at their lesson. `timetable_url` and
   `timetable_token`: a new substitution or school event asks the timetable backend to read EduPage again.
 

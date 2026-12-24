@@ -428,6 +428,33 @@ func TestWeft(t *testing.T) {
 		if got := confirms(); !reflect.DeepEqual(got, want) {
 			t.Errorf("confirmations %v, want %v", got, want)
 		}
+		// Weft hears which messages he confirmed on EduPage: said by the message, or later by his own confirmation item.
+		readThere := func(want ...map[string]any) func() bool {
+			return func() bool {
+				var got struct {
+					Messages []string `json:"messages"`
+				}
+				_ = c.call("GET", "/_matrix/client/v3/user/"+url.PathEscape(c.userID)+"/account_data/sk.karchi.edupage.read", nil, &got)
+				ids := map[string]bool{}
+				for _, m := range got.Messages {
+					ids[m] = true
+				}
+				for _, evt := range want {
+					if !ids[evt["event_id"].(string)] {
+						return false
+					}
+				}
+				return !ids[marked["event_id"].(string)] && !ids[own["event_id"].(string)] && !ids[plain["event_id"].(string)]
+			}
+		}
+		if !until(wait, readThere(already)) {
+			t.Error("a message confirmed on EduPage was not said to be read, or one that was not was")
+		}
+		onPhoneID, onPhone := important(fakeedupage.Cyril, "Confirmed in the app later", map[string]any{})
+		fake.Add(map[string]any{"typ": "confirmation", "vlastnik": fakeedupage.Me, "vlastnik_meno": "Alex Pupil", "reakcia_na": fmt.Sprint(onPhoneID), "text": "", "data": map[string]any{}})
+		if !until(wait, readThere(already, onPhone)) {
+			t.Error("a message confirmed in EduPage's app later was not said to be read")
+		}
 		if w := fake.Writes("createConfirmation"); len(w) > 0 && w[0].Form.Get("val") != "" {
 			t.Errorf("val %q", w[0].Form.Get("val"))
 		}

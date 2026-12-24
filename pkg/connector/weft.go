@@ -48,6 +48,7 @@ const (
 	typePeople  = "sk.karchi.edupage.people"  // {colors: {ghost: colour}, me: name}
 	typeFacts   = "sk.karchi.edupage.facts"   // schoolFacts
 	typeReplies = "sk.karchi.edupage.replies" // {first message's event: all | author}
+	typeRead    = "sk.karchi.edupage.read"    // {messages: [event]}: what the user confirmed reading, anywhere
 
 	gradesEvery    = 30 * time.Minute
 	timetableTries = 3   // asks per substitution notice; after that the backend's own rounds bring it in
@@ -274,6 +275,9 @@ func (ec *EduPageClient) weftAfterPoll(ctx context.Context, edu *edupage.Client,
 		ec.syncGrades(ctx, edu)
 	}
 	ec.confirmReads(ctx, edu)
+	if err := ec.writeRead(ctx); err != nil {
+		log.Warn().Err(err).Msg("Failed to write which messages the user confirmed reading")
+	}
 	if n, err := ec.syncTests(ctx, edu); err != nil {
 		log.Warn().Err(err).Msg("Failed to bring the calendar Testy up to date")
 	} else if n > 0 {

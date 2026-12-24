@@ -3,11 +3,13 @@ package connector
 // Reading: EduPage asks for a read confirmation on an important message, and edupage.org sends it by itself
 // once its viewer opens such a message. Weft's mode does the same when the user opens the message's thread in
 // Weft, which keeps the threads really opened there (not those only marked read) in the account data
-// sk.karchi.edupage.opened. The user's own confirmations are no news to them: they never come into Matrix, in
+// sk.karchi.edupage.opened. The other way it tells Weft which important messages the user confirmed on EduPage itself
+// (sk.karchi.edupage.read); EduPage says of no other message whether it was read. The user's own confirmations are no news to them: they never come into Matrix, in
 // either mode.
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 
 	"maunium.net/go/mautrix"
@@ -85,8 +87,7 @@ func needsConfirmation(it *edupage.Item, userID string) bool {
 	if it.IsRemoved() || it.IsMine(userID) || it.DataString("receipt") != "1" {
 		return false
 	}
-	confirmed, _ := it.Data()["myConfirmations"].(map[string]any)
-	return confirmed["receipt"] == nil || confirmed["receipt"] == ""
+	return !confirmedHere(it)
 }
 
 // ownConfirmations are the ids of the messages the user's own confirmation items confirm.
@@ -102,6 +103,40 @@ func (ec *EduPageClient) ownConfirmations(ctx context.Context, userID string) ma
 		}
 	}
 	return out
+}
+
+// writeRead: sk.karchi.edupage.read, the first event of every message the user confirmed reading, in EduPage's app or
+// on edupage.org too. EduPage says so on the message itself or by the user's own confirmation item.
+func (ec *EduPageClient) writeRead(ctx context.Context) error {
+	mine := ec.ownConfirmations(ctx, ec.userID())
+	rows, err := ec.Main.Bridge.DB.Query(ctx, `SELECT m.mxid, r.item FROM edupage_raw r
+		JOIN message m ON m.bridge_id=$1 AND m.room_receiver=$2 AND m.id=r.id AND m.part_id=''
+		WHERE r.login=$2 AND r.typ='sprava' ORDER BY m.mxid`, ec.Main.Bridge.ID, ec.login())
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	read := []string{}
+	for rows.Next() {
+		var mxid, raw string
+		if err = rows.Scan(&mxid, &raw); err != nil {
+			return err
+		}
+		var it edupage.Item
+		if json.Unmarshal([]byte(raw), &it) == nil && (confirmedHere(&it) || mine[it.ID.Int()]) {
+			read = append(read, mxid)
+		}
+	}
+	if err = rows.Err(); err != nil {
+		return err
+	}
+	return ec.putAccount(ctx, typeRead, map[string]any{"messages": read})
+}
+
+// confirmedHere: the message itself says the user confirmed reading it.
+func confirmedHere(it *edupage.Item) bool {
+	confirmed, _ := it.Data()["myConfirmations"].(map[string]any)
+	return confirmed["receipt"] != nil && confirmed["receipt"] != ""
 }
 
 // confirmedOf is the message a confirmation item confirms.
