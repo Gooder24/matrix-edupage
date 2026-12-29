@@ -20,7 +20,9 @@ counterpart.
   *password_code* has EduPage mail a code and asks for it. A captcha (after too many wrong passwords) has to
   be solved once on edupage.org.
 * **Session:** the bridge keeps EduPage's session cookie and, to sign in again when it expires, the password,
-  in its database. When the password stops working the login goes to `BAD_CREDENTIALS` and you sign in again.
+  in its database. When EduPage refuses it twice in a row the login goes to
+  `BAD_CREDENTIALS` and you sign in again; the bridge also keeps trying it, after an hour and then every six hours, so
+  a refusal that was EduPage's own trouble ends by itself.
 * **Polling:** EduPage has no push, so the bridge reads the timeline every `poll_interval` (5 min by
   default), re-reading the last `recent_days` days so that changed notices arrive as edits. The first poll
   after signing in reads the whole school year once.

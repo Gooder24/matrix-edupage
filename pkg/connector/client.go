@@ -25,6 +25,10 @@ import (
 // ErrNeedsLogin means the stored session and password no longer work: the user signs in again.
 var ErrNeedsLogin = errors.New("edupage needs a new sign-in")
 
+// errRefused is an ErrNeedsLogin for a password EduPage refused. EduPage has refused a good one before, so the
+// poll tries it again (see refusedWait); without a password or with a second factor nothing can be tried.
+var errRefused = fmt.Errorf("%w: the stored password was refused", ErrNeedsLogin)
+
 type EduPageClient struct {
 	Main      *EduPageConnector
 	UserLogin *bridgev2.UserLogin
@@ -163,8 +167,10 @@ func (ec *EduPageClient) session(ctx context.Context) (*edupage.Client, error) {
 	c = edupage.New(ec.Main.Config.EduPageURL, 30*time.Second)
 	two, err := c.Login(ctx, username, password, school)
 	switch {
+	case errors.Is(err, edupage.ErrUnclear):
+		return nil, fmt.Errorf("signing in again: %w", err) // an outage: the next poll tries again
 	case errors.Is(err, edupage.ErrBadCredentials), errors.Is(err, edupage.ErrCaptcha):
-		return nil, fmt.Errorf("%w: %v", ErrNeedsLogin, err)
+		return nil, fmt.Errorf("%w: %v", errRefused, err)
 	case err != nil:
 		return nil, err
 	case two != nil:

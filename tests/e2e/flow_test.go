@@ -705,6 +705,20 @@ func TestBridge(t *testing.T) {
 		}) {
 			t.Errorf("a teacher who left during the login is still found: %d", len(found.Results))
 		}
+		// EduPage refuses the good password once: the bridge says it is away and comes back by itself.
+		fake.SetPassword("changed")
+		fake.Expire()
+		if !until(wait, func() bool { _, s := e.state(); return s != "CONNECTED" }) {
+			t.Error("a refused sign-in was not reported")
+		}
+		if _, s := e.state(); s != "TRANSIENT_DISCONNECT" {
+			t.Errorf("state after one refusal: %s", s)
+		}
+		fake.SetPassword(fakeedupage.Password)
+		if !until(wait, func() bool { _, s := e.state(); return s == "CONNECTED" }) {
+			id, s := e.state()
+			t.Errorf("the bridge did not come back after one refusal: %s %s", id, s)
+		}
 		fake.SetPassword("changed")
 		fake.Expire()
 		if !until(wait, func() bool { _, s := e.state(); return s == "BAD_CREDENTIALS" }) {

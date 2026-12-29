@@ -2,6 +2,7 @@ package edupage
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -47,7 +48,7 @@ func TestParseUserHome(t *testing.T) {
 	if ts := c.Teachers(); len(ts) != 1 || ts[0].ID != "Ucitel1" {
 		t.Errorf("teachers %+v", ts)
 	}
-	if c.parseUserHome("<html>login</html>") != ErrBadCredentials {
+	if err := c.parseUserHome("<html>login</html>"); !errors.Is(err, ErrBadCredentials) || !errors.Is(err, ErrUnclear) {
 		t.Error("the login page counted as signed in")
 	}
 }

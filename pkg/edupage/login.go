@@ -85,7 +85,7 @@ func (c *Client) loginLegacy(ctx context.Context, username, password string) (*h
 	}
 	_, after, ok := strings.Cut(string(page), `"csrftoken":"`)
 	if !ok {
-		return nil, ErrBadCredentials
+		return nil, ErrUnclear
 	}
 	csrf, _, _ := strings.Cut(after, `"`)
 	form := url.Values{"csrfauth": {csrf}, "username": {username}, "password": {password}}
@@ -146,7 +146,7 @@ func (c *Client) twoFactorFrom(ctx context.Context, page string) (*TwoFactor, er
 		return &TwoFactor{c: c, csrf: csrf, au: au, gu: gu}, nil
 	}
 	if !strings.Contains(page, "/login/pics/jsw/twofactorlogin.js") {
-		return nil, ErrBadCredentials
+		return nil, ErrUnclear
 	}
 	tf := &TwoFactor{c: c, modern: true}
 	_, data, err := c.postForm(ctx, c.Base()+"/login/twofactor?akcia=getData", "")

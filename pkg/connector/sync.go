@@ -30,27 +30,53 @@ const (
 func (ec *EduPageClient) pollLoop(ctx context.Context) {
 	log := zerolog.Ctx(ctx)
 	healthy := false
+	refused := 0 // refusals of the stored password in a row
 	for {
 		err := ec.poll(ctx)
+		wait := ec.Main.Config.PollInterval
 		switch {
 		case ctx.Err() != nil:
 			return
 		case err != nil:
 			log.Warn().Err(err).Msg("EduPage poll failed")
-			ec.reportError(err)
 			healthy = false
-			if errors.Is(err, ErrNeedsLogin) {
+			if errors.Is(err, errRefused) {
+				refused++
+				wait = max(wait, refusedWait(refused))
+				if refused == 1 { // one refusal may be EduPage's own trouble: the user is asked only after the second
+					ec.reportError(errors.New("it refused the stored sign-in once, trying again"))
+					break
+				}
+			}
+			ec.reportError(err)
+			if errors.Is(err, ErrNeedsLogin) && !errors.Is(err, errRefused) {
 				return
 			}
 		case !healthy:
 			healthy = true
 			ec.UserLogin.BridgeState.Send(status.BridgeState{StateEvent: status.StateConnected})
 		}
+		if err == nil {
+			refused = 0
+		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(ec.Main.Config.PollInterval):
+		case <-time.After(wait):
 		}
+	}
+}
+
+// refusedWait is how long the poll waits after the n-th refusal of the stored password in a row: soon once, then
+// ever less often, so a password that really changed is not tried all day (EduPage may lock the account).
+func refusedWait(n int) time.Duration {
+	switch n {
+	case 1:
+		return 0
+	case 2:
+		return time.Hour
+	default:
+		return 6 * time.Hour
 	}
 }
 

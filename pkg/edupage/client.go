@@ -25,6 +25,9 @@ import (
 
 var (
 	ErrBadCredentials = errors.New("edupage did not accept the username or password")
+	// ErrUnclear: no signed-in page came, but EduPage did not say that the password is wrong either (an
+	// outage, maintenance). It is an ErrBadCredentials too, so somebody signing in checks what they typed.
+	ErrUnclear        = fmt.Errorf("%w (it did not say why)", ErrBadCredentials)
 	ErrCaptcha        = errors.New("edupage wants a captcha solved in a browser first")
 	ErrSessionExpired = errors.New("the edupage session expired")
 	ErrSecondFactor   = errors.New("edupage did not accept the second factor")
@@ -167,12 +170,12 @@ func (c *Client) Resume(ctx context.Context, school, session, username string) e
 func (c *Client) parseUserHome(page string) error {
 	_, rest, ok := strings.Cut(page, "userhome(")
 	if !ok {
-		return ErrBadCredentials
+		return ErrUnclear
 	}
 	// Like edupage-api: the object ends before the second-to-last ");" of the page.
 	end := strings.LastIndex(rest, ");")
 	if end < 0 {
-		return ErrBadCredentials
+		return ErrUnclear
 	}
 	if prev := strings.LastIndex(rest[:end], ");"); prev >= 0 {
 		end = prev
@@ -180,7 +183,7 @@ func (c *Client) parseUserHome(page string) error {
 	js := strings.NewReplacer("\t", "", "\n", "", "\r", "").Replace(rest[:end])
 	var data map[string]any
 	if err := json.Unmarshal([]byte(js), &data); err != nil {
-		return fmt.Errorf("%w: %v", ErrBadCredentials, err)
+		return fmt.Errorf("%w: %v", ErrUnclear, err)
 	}
 	c.Data = data
 	if _, after, ok := strings.Cut(page, `ASC.gsechash="`); ok {
